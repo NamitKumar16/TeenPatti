@@ -1,0 +1,5 @@
+cloth.jpg       "Scuba Suede" from Poly Haven (polyhaven.com), CC0, tinted in CSS.
+leather.jpg     "Fabric Leather 02" from Poly Haven (polyhaven.com), CC0, darkened in CSS.
+card-back.png   "Card back 01" by David Bellot, via Wikimedia Commons, LGPL.
+limelight.woff2 "Limelight" by Nicole Fally, via Google Fonts, SIL Open Font License.
+sfx-data.js     Chip and card sounds from "Casino Audio" by Kenney (kenney.nl), CC0, converted to AAC.
