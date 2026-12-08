@@ -362,7 +362,7 @@ form > .choice, section > .choice { margin-top: var(--s3); }
 .fly-chip::after { background: var(--red); border: 1px solid #F7EFDF; border-radius: 50%; content: ''; inset: 5px; position: absolute; }
 
 /* Oval table */
-@media (min-width: 900px) and (min-height: 640px) {
+@media (min-width: 740px) and (min-height: 640px) {
   .room { overflow: hidden; padding: 0; }
   .rail { border-radius: 50%; height: auto; inset: 26px 54px; padding: 28px; }
   .bulbs { display: block; height: 100%; inset: 0; overflow: visible; pointer-events: none; position: absolute; width: 100%; }
@@ -400,7 +400,7 @@ form > .choice, section > .choice { margin-top: var(--s3); }
   .crowded .pot-amount { font-size: clamp(34px, 4.2vw, 52px); }
   .crowded .center-stake { flex-direction: column; gap: 0; }
 }
-@media (min-width: 900px) and (min-height: 760px) {
+@media (min-width: 740px) and (min-height: 760px) {
   .room:not(.crowded) .pile { --k: 1.25; }
   .room:not(.crowded) .bet-chips { --k: 0.7; }
   .cards { height: 54px; width: 66px; }
@@ -467,6 +467,20 @@ form > .choice, section > .choice { margin-top: var(--s3); }
   .hero-fan, .hero-chips { display: none; }
   .setup-grid { grid-template-columns: minmax(0, 1fr); padding: var(--s4); }
   .field-row.three { grid-template-columns: 1fr; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar { min-height: 44px; }
+  .rail, .center { height: 92px; }
+  .rail { padding: 8px; }
+  .pot-plate { padding: 4px var(--s3); }
+  .pot-amount { font-size: 30px; }
+  .room .pile { --k: 0.5; }
+  .seats { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .seat { gap: 4px; padding: var(--s2); }
+  .seat-chips { font-size: 22px; }
+  .panel { padding-block: var(--s2) max(var(--s2), env(safe-area-inset-bottom)); }
+  .panel-lead { font-size: 16px; }
 }
 
 /* Sheets */
