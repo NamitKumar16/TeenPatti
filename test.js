@@ -1,5 +1,6 @@
 const assert = require('node:assert');
 globalThis.Engine = require('./engine.js');
+globalThis.Rangoli = require('./rangoli.js');
 const View = require('./view.js');
 
 const { dispatch, fresh, undo, options, settle, audit } = Engine;
@@ -298,6 +299,17 @@ function fuzzThousandsOfMoves() {
   console.log(`  fuzz: ${moves} moves over ${rounds} rounds`);
 }
 
+function everyMoveDrawsARing() {
+  let s = play(open(['A', 'B', 'C']), 'startRound', { type: 'bet' });
+  s = play(see(s, 3), { type: 'bet' }, 'fold', { type: 'bet' }, 'show', { type: 'award', winners: [3] });
+  const { moves } = s.history[s.history.length - 1];
+  assert.deepEqual(moves.map((m) => m.kind), ['boot', 'blind', 'see', 'chaal', 'pack', 'blind', 'show', 'win']);
+  const { rings, total } = Rangoli.layout(moves);
+  assert.equal(rings.length, moves.length);
+  rings.forEach((ring, i) => assert.equal(ring.r0, i ? rings[i - 1].r1 : 0, 'rings must touch without overlapping'));
+  assert.equal(rings[rings.length - 1].r1, total);
+}
+
 function savedGameSurvivesReload() {
   const s = play(open(['A', 'B', 'C']), 'startRound', { type: 'bet' });
   const restored = JSON.parse(JSON.stringify(s));
@@ -311,7 +323,7 @@ function savedGameSurvivesReload() {
   assert.equal(Engine.isValid(tampered), false);
 }
 
-const tests = [doublingMatchesTheTable, classicHoldsStakeUntilRaised, lastPlayerTakesPotAndDealerRotates, showAndTieSplit, sideshowFlow, allInIsMatchedByPlayersWhoStay, lastOpponentMustMatchAllInBeforeShow, borrowAndAddChips, sideshowMustBeAcceptedWhenEnabled, bootAllInAndShortStacksSitOut, limitsAreEnforced, undoRestoresEverything, settleBalances, setupRejectsBadInput, savedGameSurvivesReload, fuzzThousandsOfMoves];
+const tests = [doublingMatchesTheTable, classicHoldsStakeUntilRaised, lastPlayerTakesPotAndDealerRotates, showAndTieSplit, sideshowFlow, allInIsMatchedByPlayersWhoStay, lastOpponentMustMatchAllInBeforeShow, borrowAndAddChips, sideshowMustBeAcceptedWhenEnabled, bootAllInAndShortStacksSitOut, limitsAreEnforced, undoRestoresEverything, settleBalances, setupRejectsBadInput, everyMoveDrawsARing, savedGameSurvivesReload, fuzzThousandsOfMoves];
 let failed = 0;
 tests.forEach((t) => {
   try {

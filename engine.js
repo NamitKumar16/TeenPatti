@@ -67,6 +67,10 @@ const Engine = (() => {
     if (s.round) s.round.log.push(text);
   }
 
+  function mark(s, kind, ids, amount = 0) {
+    s.round.moves = [...(s.round.moves || []), { kind, ids, amount }];
+  }
+
   function pay(s, seat, amount) {
     const p = player(s, seat.id);
     const paid = Math.min(amount, p.chips);
@@ -143,8 +147,9 @@ const Engine = (() => {
       ? `${payouts.map((x) => `${x.name} ${inr(x.won)}`).join(', ')}`
       : `${payouts[0].name} won ${inr(total)}`;
     log(s, text);
+    mark(s, 'win', payouts.map((x) => x.id), total);
     s.last = { n: r.n, pot: total, text, reason: r.showdown.reason, winners: payouts.map((x) => x.id) };
-    s.history.push({ type: 'round', n: r.n, pot: total, text, log: r.log });
+    s.history.push({ type: 'round', n: r.n, pot: total, text, log: r.log, moves: s.round.moves });
     s.round = null;
     s.phase = 'lobby';
   }
@@ -339,11 +344,13 @@ const Engine = (() => {
         pending: null,
         showdown: null,
         log: [],
+        moves: [],
         pots: [{ amount: 0, eligible: ready.map((p) => p.id) }],
         seats: ready.map((p) => ({ id: p.id, status: 'blind', folded: false, allIn: false, blinds: 0, paid: 0, won: 0 })),
       };
       s.phase = 'betting';
       s.round.seats.forEach((seat) => pay(s, seat, boot));
+      mark(s, 'boot', ready.map((p) => p.id), boot);
       log(s, `Round ${s.roundNo}: ${inr(boot)} boot from ${ready.length} players`);
       if (s.round.seats.some((x) => x.allIn)) closePot(s, 0);
       if (!roundEnded(s)) advance(s);
@@ -355,6 +362,7 @@ const Engine = (() => {
       if (seat.folded) fail('That player has already packed.');
       if (seat.status === 'seen') fail('Those cards are already seen.');
       seat.status = 'seen';
+      mark(s, 'see', [id]);
       log(s, `${player(s, id).name} saw their cards`);
     },
 
@@ -369,6 +377,7 @@ const Engine = (() => {
       const { paid, toOpen } = pay(s, seat, wanted);
       if (seat.status === 'blind') seat.blinds++;
       if (!o.matching && paid === wanted && (raise || s.settings.style === 'double')) raiseStake(s);
+      mark(s, seat.allIn ? 'allin' : raise ? 'raise' : seat.status === 'blind' ? 'blind' : 'chaal', [o.id], paid);
       const word = o.matching ? 'called the all-in with' : seat.status === 'blind' ? 'blind' : 'chaal';
       log(s, seat.allIn ? `${name} all-in ${inr(paid)}` : `${name} ${raise ? 'raised' : word} ${inr(paid)}`);
       if (seat.allIn) closePot(s, toOpen);
@@ -380,6 +389,7 @@ const Engine = (() => {
       options(s) || fail('Answer the side show first.');
       const seat = seatOf(s, s.round.turn);
       seat.folded = true;
+      mark(s, 'pack', [seat.id]);
       log(s, `${player(s, seat.id).name} packed`);
       if (!roundEnded(s)) advance(s);
     },
@@ -389,6 +399,7 @@ const Engine = (() => {
       const o = options(s);
       if (!o || o.show === null) fail('A show needs exactly 2 players left.');
       const { paid } = pay(s, seatOf(s, o.id), o.show);
+      mark(s, 'show', [o.id], paid);
       log(s, `${player(s, o.id).name} paid ${inr(paid)} for a show`);
       toShowdown(s, 'show');
     },
@@ -400,6 +411,7 @@ const Engine = (() => {
       const seat = seatOf(s, o.id);
       pay(s, seat, o.sideshow.cost);
       if (s.settings.style === 'double') raiseStake(s);
+      mark(s, 'sideshow', [o.id, o.sideshow.target], o.sideshow.cost);
       log(s, `${player(s, o.id).name} chaal ${inr(o.sideshow.cost)} and asked ${player(s, o.sideshow.target).name} for a side show`);
       if (s.settings.potLimit && potTotal(s) >= s.settings.potLimit) { toShowdown(s, 'limit'); return; }
       s.round.pending = { from: o.id, to: o.sideshow.target, stage: s.settings.sideshowForced === false ? 'ask' : 'judge' };
@@ -425,6 +437,7 @@ const Engine = (() => {
       if (!pending || pending.stage !== 'judge') fail('No side show is being compared.');
       if (loser !== pending.from && loser !== pending.to) fail('Pick one of the two players.');
       seatOf(s, loser).folded = true;
+      mark(s, 'pack', [loser]);
       log(s, `${player(s, loser).name} lost the side show and packed`);
       s.round.pending = null;
       if (!roundEnded(s)) advance(s);

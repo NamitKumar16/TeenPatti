@@ -100,24 +100,21 @@ const View = (() => {
     const rows = names.map((value, i) => `
       <li class="name-row">
         <span class="seat-no">${i + 1}</span>
-        <input name="player" aria-label="Player ${i + 1} name" placeholder="Name…" maxlength="20" value="${esc(value)}" autocomplete="off">
+        <input name="player" aria-label="Player ${i + 1} name" placeholder="Name…" maxlength="20" value="${esc(value)}" autocomplete="off" spellcheck="false">
         ${names.length > 2 ? `<button type="button" class="btn-quiet" data-do="draftRemove" data-arg="${i}" aria-label="Remove player ${i + 1}">Remove</button>` : ''}
       </li>`).join('');
     return `
       <main class="setup">
         <header class="setup-head">
-          <div class="sign">
-            <h1>Teen Patti</h1>
-            <p class="sign-sub">Table open</p>
-          </div>
+          <h1 class="title"><span class="title-hi" lang="hi">तीन पत्ती</span> <span class="title-en">Teen Patti</span></h1>
+          <p class="hero-copy">Bring the cards. This keeps the chips, the pot and who owes whom.</p>
           <span class="hero-fan" aria-hidden="true"><i></i><i></i><i></i></span>
           ${chipStack(1630, 'hero-chips', 4, 6)}
-          <p class="hero-copy">Bring the cards. This keeps the chips, the pot and who owes whom.</p>
         </header>
         <form id="setup" class="setup-grid" novalidate>
           <section>
             <h2>Who is playing</h2>
-            <p class="hint">Enter names in seating order, so turns follow the table.</p>
+            <p class="hint">Enter names in seating order. Each one lights a lamp at the table.</p>
             <ol class="names">${rows}</ol>
             ${names.length < Engine.MAX_PLAYERS ? `<button type="button" class="btn" data-do="draftAdd">Add a player</button>` : ''}
           </section>
@@ -162,13 +159,14 @@ const View = (() => {
       <li class="${classes}" data-seat="${p.id}" style="--x:${at(50, Math.cos)}%;--y:${at(50, Math.sin)}%;--sx:${at(30, Math.cos)}%;--sy:${at(29, Math.sin)}%">
         <div class="plaque">
           <div class="plaque-top">
-            <span class="avatar" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-            <span class="seat-name" title="${esc(p.name)}">${esc(p.name)}</span>
+            <span class="avatar" style="--powder:${Rangoli.colorOf(p.id)}" aria-hidden="true">${esc([...p.name][0].toUpperCase())}</span>
+            <span class="seat-name" dir="auto" title="${esc(p.name)}">${esc(p.name)}</span>
             ${s.dealerId === p.id ? '<abbr class="dealer" title="Dealer">D</abbr>' : ''}
           </div>
-          <div class="seat-chips">${inr(p.chips)}</div>
+          <div class="seat-chips${inr(p.chips).length > 9 ? ' is-long' : ''}">${inr(p.chips)}</div>
           <div class="seat-foot">
             <span class="seat-status status-${kind}">${isTurn ? `${status}, to act` : status}</span>
+            ${st ? `<span class="seat-bet" aria-hidden="true">${inr(st.paid)} in</span>` : ''}
             ${canSee ? `<button type="button" class="btn-quiet" data-do="see" data-arg="${p.id}" aria-label="Saw cards: ${esc(p.name)}">Saw cards</button>` : ''}
           </div>
         </div>
@@ -280,7 +278,7 @@ const View = (() => {
       <header class="topbar">
         <span class="brand">Teen Patti</span>
         <span class="round-tag">${round}</span>
-        <button type="button" class="btn-bar undo" data-do="undo"${canUndo ? '' : ' disabled'} title="Undo: ${esc(s.label)}">
+        <button type="button" class="btn-bar undo" data-do="undo"${canUndo ? '' : ' disabled'} title="Undo: ${esc(s.label)}" aria-label="${canUndo ? `Undo: ${esc(s.label)}` : 'Undo'}">
           ${icon('undo')}<span>Undo</span>${canUndo ? `<span class="undo-what">${esc(s.label)}</span>` : ''}
         </button>
         <nav class="top-actions" aria-label="Table">
@@ -315,7 +313,9 @@ const View = (() => {
         : '<p class="hint">Everyone is level. Nobody owes anything.</p>';
     const history = [...s.history].reverse().map((h) => (h.type === 'buyin' || h.type === 'loan'
       ? `<li class="hist-plain">${h.type === 'loan' ? esc(h.text) : `${esc(h.name)} added ${inr(h.amount)} in chips`}</li>`
-      : `<li><details><summary><span>Round ${h.n}: ${esc(h.text)}</span><span class="hist-pot">${inr(h.pot)}</span></summary><ol class="hist-log">${h.log.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></details></li>`)).join('');
+      : `<li><details><summary>${h.moves ? `<canvas class="art-thumb" data-art="${h.n}" width="144" height="144" aria-hidden="true"></canvas>` : ''}<span class="hist-text">Round ${h.n}: ${esc(h.text)}</span><span class="hist-pot">${inr(h.pot)}</span></summary>
+        ${h.moves ? `<div class="art-full"><canvas data-art="${h.n}" width="960" height="960" role="img" aria-label="Rangoli drawn by the bets in round ${h.n}"></canvas>${btn('Save this rangoli', 'saveArt', { arg: h.n })}</div>` : ''}
+        <ol class="hist-log">${h.log.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></details></li>`)).join('');
     return sheetFrame('Ledger', `
       <h3>Settle up</h3>${settleUp}
       ${loans.length ? `<h3>Open loans</h3><ul class="transfers">${loans.map((l) => `<li><span>${name(s, l.to)} owes ${name(s, l.from)}</span><strong>${inr(l.amount)}</strong></li>`).join('')}</ul><p class="hint">Already counted in Settle up and Net.</p>` : ''}
@@ -325,7 +325,7 @@ const View = (() => {
         <tbody>${standings}</tbody>
       </table></div>
       <h3>History</h3>
-      ${history ? `<ul class="history">${history}</ul>` : '<p class="hint">Finished rounds show up here.</p>'}
+      ${history ? `<p class="hint sheet-note">Each round leaves the rangoli its bets drew. Read it from the middle out, in the players' colours: dots are blind bets, petals are chaals, flames are raises, eyes are cards being seen, and a broken line is a pack.</p><ul class="history">${history}</ul>` : '<p class="hint">Finished rounds show up here, each with the rangoli its bets drew.</p>'}
       <h3>End this game</h3>
       <p class="hint">Clears the table and ledger for a new game. Your player names and rules stay filled in.</p>
       <button type="button" class="btn danger" data-do="newGame">Start a new game</button>`);
@@ -344,7 +344,7 @@ const View = (() => {
       return `
       <li class="manage-row${o && o.id === p.id ? ' is-acting' : ''}">
         <div class="manage-head">
-          ${inRound ? `<strong class="manage-name">${esc(p.name)}</strong>` : `<input data-rename="${p.id}" autocomplete="off" value="${esc(p.name)}" maxlength="20" aria-label="Name for ${esc(p.name)}">`}
+          ${inRound ? `<strong class="manage-name">${esc(p.name)}</strong>` : `<input data-rename="${p.id}" autocomplete="off" spellcheck="false" value="${esc(p.name)}" maxlength="20" aria-label="Name for ${esc(p.name)}">`}
           <span class="manage-chips">${inr(p.chips)}</span>
         </div>
         ${locked ? `<p class="hint">${s.phase === 'showdown' ? 'Chips can change again after the showdown.' : 'All-in this round. Chips can change after the showdown.'}</p>` : `
@@ -354,7 +354,7 @@ const View = (() => {
         </form>
         ${lenders.length ? `
         <form data-form="borrow" data-id="${p.id}" class="inline-form borrow-form">
-          <select name="from" aria-label="Borrow from">${lenderOptions}</select>
+          <select name="from" aria-label="Who ${esc(p.name)} borrows from">${lenderOptions}</select>
           <input name="amount" type="number" inputmode="numeric" min="1" step="1" value="${Math.min(suggested(p), Math.max(...lenders.map((x) => x.chips)))}" aria-label="Amount ${esc(p.name)} borrows">
           <button type="submit" class="btn">Borrow</button>
         </form>` : ''}`}
@@ -375,7 +375,7 @@ const View = (() => {
       <ul class="manage">${rows}</ul>
       ${!inRound && s.players.length < Engine.MAX_PLAYERS ? `
         <form data-form="addPlayer" class="inline-form add">
-          <input name="name" placeholder="New player's name…" autocomplete="off" maxlength="20" aria-label="New player's name" required>
+          <input name="name" placeholder="New player's name…" autocomplete="off" spellcheck="false" maxlength="20" aria-label="New player's name" required>
           <button type="submit" class="btn">Add with ${inr(s.settings.stack)}</button>
         </form>` : ''}
       ${inRound ? '' : '<p class="hint">Anyone leaving early can sit out. Their chips stay in the ledger for settling up.</p>'}`);
@@ -434,7 +434,7 @@ const View = (() => {
     return s.phase === 'setup' ? setup(s, ui) : table(s, ui);
   }
 
-  return { render };
+  return { render, breakdown };
 })();
 
 if (typeof module !== 'undefined') module.exports = View;
