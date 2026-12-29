@@ -138,7 +138,14 @@ const World = (() => {
     const face = side(0.5);
     face.rotateY(Math.PI);
     face.translate(0, 0, -0.005);
-    return THREE.mergeGeometries([back, face]);
+    const ring = shape.getPoints(5);
+    const edge = new THREE.PlaneGeometry(1, 1, ring.length - 1, 1);
+    ring.forEach((q, i) => {
+      [0.005, -0.005].forEach((z, row) => edge.attributes.position.setXYZ(i + row * ring.length, q.x, q.y, z));
+    });
+    for (let i = 0; i < ring.length * 2; i++) edge.attributes.uv.setXY(i, 0.012, 0.5);
+    edge.computeVertexNormals();
+    return THREE.mergeGeometries([back, face, edge]);
   }
 
   function tint(geometry, hex) {
@@ -153,6 +160,17 @@ const World = (() => {
   function diyaGeometry() {
     const pts = [[0, 0], [0.16, 0], [0.19, 0.025], [0.12, 0.06], [0.20, 0.10], [0.33, 0.20], [0.37, 0.29], [0.345, 0.295], [0.30, 0.21], [0.16, 0.135], [0, 0.125]];
     const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 40);
+    return pullSpout(g);
+  }
+
+  function oilGeometry() {
+    const g = new THREE.CircleGeometry(0.296, 40);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, 0.215, 0);
+    return pullSpout(g);
+  }
+
+  function pullSpout(g) {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
@@ -170,7 +188,7 @@ const World = (() => {
   function petalGeometry(length, width, lift) {
     const g = new THREE.PlaneGeometry(1, 1, 10, 18);
     const p = g.attributes.position;
-    const colors = new Float32Array(p.count * 3);
+    const colors = new Float32Array(p.count * 4);
     const base = new THREE.Color('#5E0B34');
     const mid = new THREE.Color('#D92A78');
     const tip = new THREE.Color('#FFD0D8');
@@ -183,10 +201,10 @@ const World = (() => {
       const cup = u * u * 0.22 * w;
       p.setXYZ(i, x, lift * v ** 1.9 + cup - 0.05 * Math.sin(v * Math.PI), v * length);
       c.copy(base).lerp(mid, smooth(0.05, 0.6, v)).lerp(tip, smooth(0.62, 1, v) * 0.85);
-      c.multiplyScalar(0.86 + 0.14 * Math.cos(u * 14));
-      c.toArray(colors, i * 3);
+      c.toArray(colors, i * 4);
+      colors[i * 4 + 3] = u * 0.5 + 0.5;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
     g.computeVertexNormals();
     return g;
   }
@@ -198,6 +216,29 @@ const World = (() => {
     const ctx = c.getContext('2d');
     const rnd = seeded(77);
     const ink = '#07131A';
+    const carve = (x, w, h) => {
+      ctx.save();
+      ctx.clip();
+      const side = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+      side.addColorStop(0, 'rgba(0, 4, 8, 0.45)');
+      side.addColorStop(0.55, 'rgba(70, 120, 140, 0.05)');
+      side.addColorStop(0.88, 'rgba(120, 170, 185, 0.34)');
+      side.addColorStop(1, 'rgba(120, 170, 185, 0.12)');
+      ctx.fillStyle = side;
+      ctx.fillRect(x - w, H - h, w * 2, h);
+      ctx.fillStyle = 'rgba(0, 5, 9, 0.28)';
+      for (let y = H - h * 0.92; y < H - 30; y += 7) ctx.fillRect(x - w, y, w * 2, 1.6);
+      ctx.restore();
+    };
+    const finial = (x, y) => {
+      const was = ctx.fillStyle;
+      ctx.fillStyle = '#C98A34';
+      ctx.fillRect(x - 0.8, y - 13, 1.6, 14);
+      ctx.beginPath();
+      ctx.arc(x, y - 3, 2.6, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = was;
+    };
     const tower = (x, w, h) => {
       ctx.beginPath();
       ctx.moveTo(x - w / 2, H);
@@ -208,7 +249,8 @@ const World = (() => {
       ctx.bezierCurveTo(x + w * 0.12, H - h * 0.88, x + w / 2, H - h * 0.75, x + w / 2, H - h * 0.4);
       ctx.lineTo(x + w / 2, H);
       ctx.fill();
-      ctx.fillRect(x - 0.8, H - h - 14, 1.6, 16);
+      carve(x, w, h);
+      finial(x, H - h);
     };
     const dome = (x, w, h) => {
       ctx.fillRect(x - w / 2, H - h * 0.55, w, h * 0.55);
@@ -217,6 +259,8 @@ const World = (() => {
       ctx.bezierCurveTo(x - w * 0.62, H - h * 0.85, x - w * 0.1, H - h * 0.9, x, H - h);
       ctx.bezierCurveTo(x + w * 0.1, H - h * 0.9, x + w * 0.62, H - h * 0.85, x + w * 0.42, H - h * 0.55);
       ctx.fill();
+      carve(x, w * 1.05, h);
+      finial(x, H - h);
     };
     ctx.fillStyle = '#0C1D28';
     for (let x = 0; x < W; x += 40 + rnd() * 90) {
@@ -318,12 +362,14 @@ const World = (() => {
     return { mesh, pos, data };
   }
 
-  function create(canvas, { calm = false, breakdown, small = false } = {}) {
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  function create(canvas, { calm = false, breakdown, small = false, light = false } = {}) {
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: light ? 'default' : 'high-performance' });
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    small = small || light;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 400);
@@ -383,15 +429,15 @@ const World = (() => {
 
     const hemi = new THREE.HemisphereLight('#4E8CA8', '#2A0E1A', 0.42);
     scene.add(hemi);
-    const key = new THREE.SpotLight('#FFE6CC', 400, 40, 0.62, 0.85, 2);
-    key.position.set(3.2, 12.5, 2.6);
+    const key = new THREE.SpotLight('#FFE6CC', 400, 40, 0.66, 0.8, 2);
+    key.position.set(6.8, 9.8, 2.4);
     key.castShadow = true;
     key.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-    key.shadow.camera.near = 6;
-    key.shadow.camera.far = 18;
-    key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.015;
-    key.shadow.radius = 4;
+    key.shadow.camera.near = 5;
+    key.shadow.camera.far = 20;
+    key.shadow.bias = -0.0003;
+    key.shadow.normalBias = 0.006;
+    key.shadow.radius = 3;
     scene.add(key, key.target);
     const burstLight = new THREE.PointLight('#ffffff', 0, 0, 1.2);
     burstLight.position.set(0, 14, -14);
@@ -402,6 +448,9 @@ const World = (() => {
     const ripple = (x, z, power) => { uRipple.value[rippleAt++ % 4].set(x, z, uTime.value, power); };
     const water = new THREE.Reflector(new THREE.PlaneGeometry(420, 420), { shader: Shaders.water, textureWidth: 512, textureHeight: 512, multisample: 0, clipBias: 0.002 });
     Object.assign(water.material.uniforms, { uTime, uRipple, uFlash: { value: flash }, ...party });
+    const reflect = water.onBeforeRender;
+    let frames = 0;
+    water.onBeforeRender = (...args) => { if ((light || !busy) && frames % 2) return; reflect.apply(water, args); };
     water.rotation.x = -Math.PI / 2;
     water.position.y = WATER;
     scene.add(water);
@@ -411,13 +460,13 @@ const World = (() => {
     const stoneProfile = [[0, -0.5], [4.6, -0.5], [4.95, -0.3], [5.04, -0.1], [5.03, -0.03], [4.99, 0], [0, 0]].map(([x, y]) => new THREE.Vector2(x, y));
     const stone = new THREE.Mesh(
       new THREE.LatheGeometry(stoneProfile, 128),
-      withLocal(new THREE.MeshPhysicalMaterial({ color: '#081419', roughness: 0.42, metalness: 0.05, clearcoat: 0.4, clearcoatRoughness: 0.24 }), Shaders.stoneBody.replace(/step\(0\.0, vLocal\.y\)/, 'step(-0.02, vLocal.y)'), 'metalnessFactor = mix(metalnessFactor, 1.0, inlay); roughnessFactor = mix(roughnessFactor * (0.8 + 0.5 * grain), 0.26, inlay);'),
+      withLocal(new THREE.MeshPhysicalMaterial({ color: '#081419', roughness: 0.42, metalness: 0.05, clearcoat: 0.38, clearcoatRoughness: 0.2, envMap: scene.environment, envMapIntensity: 0.2 }), Shaders.stoneBody.replace(/step\(0\.0, vLocal\.y\)/, 'step(-0.02, vLocal.y)'), 'metalnessFactor = mix(metalnessFactor, 1.0, inlay); roughnessFactor = mix(roughnessFactor * (0.8 + 0.5 * grain), 0.26, inlay);'),
     );
     partyLit(stone.material);
     stone.receiveShadow = true;
     table.add(stone);
 
-    const petalMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.46, side: THREE.DoubleSide, sheen: 0.6, sheenColor: new THREE.Color('#FF9EC0'), emissive: '#4A0A26', emissiveIntensity: 0.32 });
+    const petalMat = withLocal(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, sheen: 0.6, sheenColor: new THREE.Color('#FF9EC0'), emissive: '#4A0A26', emissiveIntensity: 0.32 }), Shaders.petalBody);
     partyLit(petalMat, 'totalEmissiveRadiance += neon(atan(vParty.z, vParty.x) / 3.14159 + uBeat * 0.125) * uDisco * (0.05 + 0.5 * uKick) * smoothstep(5.2, 7.0, length(vParty.xz));');
     [[26, 1.85, 1.32, 0.52, 4.62, -0.42, 0], [26, 2.35, 1.42, 0.24, 4.55, -0.5, 0.5]].forEach(([n, len, wid, lift, r, y, off]) => {
       const mesh = new THREE.InstancedMesh(petalGeometry(len, wid, lift), petalMat, n);
@@ -427,11 +476,16 @@ const World = (() => {
         tmp.m.compose(tmp.p.set(Math.sin(a) * r, y, Math.cos(a) * r), tmp.q.setFromEuler(tmp.e.set(0, a, 0)), tmp.s.set(1, k, k));
         mesh.setMatrixAt(i, tmp.m);
       }
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       table.add(mesh);
     });
 
     const artCanvas = canvasOf(small ? 1024 : 2048, small ? 1024 : 2048);
-    const artPen = artCanvas.getContext('2d', { willReadFrequently: true });
+    const artPen = artCanvas.getContext('2d');
+    const grainCanvas = canvasOf(512, 512);
+    const grainPen = grainCanvas.getContext('2d', { willReadFrequently: true });
+    let artMoves = [];
     const artTexture = new THREE.CanvasTexture(artCanvas);
     artTexture.colorSpace = THREE.SRGBColorSpace;
     artTexture.anisotropy = 8;
@@ -466,13 +520,16 @@ const World = (() => {
     const seatGroup = [];
     const brass = new THREE.MeshStandardMaterial({ color: '#E0A040', metalness: 1, roughness: 0.27 });
     const diyaGeo = diyaGeometry();
-    const powderGeo = new THREE.RingGeometry(0.44, 0.60, 48);
+    const oilGeo = oilGeometry();
+    const oil = new THREE.MeshStandardMaterial({ color: '#3A1604', roughness: 0.12, emissive: '#FF7A14', emissiveIntensity: 0.12 });
+    const powderGeo = new THREE.RingGeometry(0.36, 0.78, 48);
     powderGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < SEATS; i++) {
       const g = new THREE.Group();
       const lamp = new THREE.Mesh(diyaGeo, brass);
       lamp.castShadow = true;
-      const powder = new THREE.Mesh(powderGeo, new THREE.MeshStandardMaterial({ color: Rangoli.colorOf(i + 1), emissive: Rangoli.colorOf(i + 1), emissiveIntensity: 0.12, roughness: 1, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      lamp.add(new THREE.Mesh(oilGeo, oil));
+      const powder = new THREE.Mesh(powderGeo, withLocal(new THREE.MeshStandardMaterial({ color: Rangoli.colorOf(i + 1), emissive: Rangoli.colorOf(i + 1), emissiveIntensity: 0.12, roughness: 1, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), Shaders.powderBody));
       powder.position.y = 0.007;
       powder.receiveShadow = true;
       const light = new THREE.PointLight('#FF9A42', 0, 7.5, 1.7);
@@ -528,7 +585,7 @@ const World = (() => {
 
     const chipShape = [[0, 0], [0.245, 0], [0.265, 0.012], [0.27, 0.022], [0.27, 0.063], [0.265, 0.073], [0.245, 0.085], [0.17, 0.082], [0, 0.082]].map(([x, y]) => new THREE.Vector2(x, y - CHIP.h / 2));
     const chipGeo = new THREE.LatheGeometry(chipShape, 40);
-    const chipMat = withLocal(new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 }), Shaders.chipBody);
+    const chipMat = withLocal(new THREE.MeshPhysicalMaterial({ roughness: 0.6, specularIntensity: 0.45, clearcoat: 0.08, clearcoatRoughness: 0.4 }), Shaders.chipBody);
     partyLit(chipMat);
     const instanced = (count) => {
       const mesh = new THREE.InstancedMesh(chipGeo, chipMat, count);
@@ -556,12 +613,26 @@ const World = (() => {
       return { p: new THREE.Vector3(0, 0.05, 0), q: new THREE.Quaternion(), s: 0, shade: 1, tween: null, pose: '' };
     });
 
+    const contactMax = MAX_CHIPS + SEATS * 14;
+    const contactGeo = new THREE.PlaneGeometry(2, 2);
+    contactGeo.rotateX(-Math.PI / 2);
+    const contactForm = new THREE.InstancedBufferAttribute(new Float32Array(contactMax * 2), 2);
+    contactGeo.setAttribute('aForm', contactForm);
+    const contact = new THREE.InstancedMesh(contactGeo, new THREE.ShaderMaterial({ ...Shaders.contact, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), contactMax);
+    contact.frustumCulled = false;
+    contact.renderOrder = 2;
+    contact.position.y = 0.0075;
+    contact.count = 0;
+    table.add(contact);
+    const bankFeet = [];
+
     const hero = new THREE.Group();
     ['heart', 'spade', 'diamond'].forEach((kind, i) => {
       const card = new THREE.Mesh(cardGeo, new THREE.MeshStandardMaterial({ map: cardSheet(kind), roughness: 0.5, emissive: '#ffffff', emissiveIntensity: 0.05 }));
       card.material.emissiveMap = card.material.map;
       card.scale.setScalar(2.35);
       card.castShadow = true;
+      card.receiveShadow = true;
       card.userData.k = i - 1;
       hero.add(card);
     });
@@ -639,7 +710,7 @@ const World = (() => {
     floor.visible = false;
     table.add(floor);
 
-    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: light ? 2 : 4 });
     const composer = new THREE.EffectComposer(renderer, target);
     const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(4, 4), 0.36, 0.6, 1.0);
     const grade = new THREE.ShaderPass(Shaders.grade);
@@ -660,6 +731,7 @@ const World = (() => {
     let size = { w: 1, h: 1, dpr: 1 };
     let labels = [];
     let centre = null;
+    let corner = null;
     let compact = false;
     let current = null;
     let artKey = '';
@@ -677,6 +749,17 @@ const World = (() => {
     let pulseAt = 0;
     const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
     const eye = { p: new THREE.Vector3(0, 2.2, 15), t: new THREE.Vector3(0, 1.5, 0), ox: 0, oy: 0, ready: false };
+
+    let busy = true;
+    let busyUntil = 1;
+    let gliding = false;
+    const stir = (sec) => { busyUntil = Math.max(busyUntil, uTime.value + sec); };
+    const isBusy = () => {
+      const t = uTime.value;
+      return t < busyUntil || shot === 'win' || gliding || gust.visible || timers.length > 0 || flying.length > 0
+        || (physics && quiet < 30 && t < tossedAt + 9) || heroMix > 0.01 || artUniforms.uReveal.value < 1 || Math.abs(artGoal - artRadius) > 0.004 || Math.abs(artFade - artUniforms.uFade.value) > 0.01
+        || cards.some((c) => c.tween) || pot.some((c) => c.tween) || seatGroup.some((s) => Math.abs(s.goal - s.level) > 0.02);
+    };
 
     const after = (sec, fn) => timers.push({ at: uTime.value + sec, fn });
 
@@ -775,11 +858,13 @@ const World = (() => {
       if (key === bankTotals) return;
       bankTotals = key;
       let n = 0;
+      bankFeet.length = 0;
       players.forEach((p) => {
         const seat = seatGroup[p.seat];
         columns(p.chips, 4, 10).forEach(({ d, count }, col) => {
           const at = seatPoint(seat.angle, 4.16 + Math.floor(col / 2) * 0.56, 0.86 + (col % 2) * 0.57);
           if (Math.hypot(at.x, at.z) > 4.66) at.multiplyScalar(4.66 / Math.hypot(at.x, at.z));
+          bankFeet.push({ at, s: seat, y: count * CHIP.h });
           for (let i = 0; i < count && n < SEATS * BANK; i++) {
             const j = Math.sin(i * 12.9 + col * 4.1 + p.seat) * 0.018;
             tmp.m.compose(tmp.p.set(at.x + j, CHIP.h * (i + 0.5), at.z - j), tmp.q.setFromEuler(tmp.e.set(0, i * 1.7, 0)), tmp.s.set(1, 1, 1));
@@ -802,11 +887,11 @@ const World = (() => {
       const e = new THREE.Euler(0, 0, 0, 'YXZ');
       let at;
       if (kind === 'seen') {
-        at = seatPoint(seat.angle, 3.62 + Math.abs(spread) * 0.05, spread * 0.42 * crowd);
-        at.y = 0.25 * crowd + k * 0.014;
-        e.set(-1.16, yaw, -spread * 0.36);
-        const q = new THREE.Quaternion().setFromEuler(e);
-        return { p: at, q, s: crowd, shade: 1 };
+        const plane = new THREE.Quaternion().setFromEuler(e.set(-1.16, yaw, 0));
+        at = new THREE.Vector3(-spread * 0.36, -Math.abs(spread) * 0.07, k * 0.022).multiplyScalar(crowd).applyQuaternion(plane);
+        at.add(seatPoint(seat.angle, 3.58, 0));
+        at.y += 0.29 * crowd;
+        return { p: at, q: new THREE.Quaternion().setFromEuler(e.set(-1.16, yaw, spread * 0.3)), s: crowd, shade: 1 };
       }
       if (kind === 'packed') {
         at = seatPoint(seat.angle, 3.70 + Math.sin(seatIndex * 5 + k * 9) * 0.10, spread * 0.17);
@@ -817,7 +902,7 @@ const World = (() => {
       if (kind === 'blind') {
         at = seatPoint(seat.angle, 3.64, spread * 0.34 * crowd);
         at.y = 0.016 + k * 0.012;
-        e.set(-Math.PI / 2, yaw, -spread * 0.16);
+        e.set(-Math.PI / 2, yaw, spread * 0.16);
         return { p: at, q: new THREE.Quaternion().setFromEuler(e), s: crowd, shade: 1 };
       }
       return { p: new THREE.Vector3(0, 1.8, 0), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, k)), s: 0, shade: 1 };
@@ -844,6 +929,7 @@ const World = (() => {
       const before = artTotal;
       const known = artKey ? artKey.split('|').length : 0;
       artKey = key;
+      artMoves = moves;
       const { rings, total, sym } = Rangoli.draw(artPen, artCanvas.width, moves);
       artTexture.needsUpdate = true;
       artTotal = total;
@@ -869,27 +955,30 @@ const World = (() => {
       artFade = 0;
     }
 
-    function releaseGust(toward) {
-      const n = artCanvas.width;
-      const px = artPen.getImageData(0, 0, n, n).data;
+    function gatherGrains(px, i, part) {
+      const n = grainCanvas.width;
       const pos = gustGeo.attributes.position;
       const col = gustGeo.attributes.aColor;
       const seed = gustGeo.attributes.aSeed;
-      let i = 0;
-      for (let tries = 0; i < GRAINS && tries < GRAINS * 9; tries++) {
+      const enough = (GRAINS * part) / 8;
+      for (let tries = 0; i < enough && tries < GRAINS * 1.2; tries++) {
         const x = (rnd() * n) | 0;
         const y = (rnd() * n) | 0;
         const at = (y * n + x) * 4;
         if (px[at + 3] < 128) continue;
         if (Math.min(px[at], px[at + 1], px[at + 2]) > 150 && rnd() < 0.86) continue;
-        pos.setXYZ(i, ((x / n) * 2 - 1) * artRadius, 0.02, ((y / n) * 2 - 1) * artRadius);
+        pos.setXYZ(i, ((x / n) * 2 - 1) * artGoal, 0.02, ((y / n) * 2 - 1) * artGoal);
         tmp.c.setRGB(px[at] / 255, px[at + 1] / 255, px[at + 2] / 255, THREE.SRGBColorSpace);
         col.setXYZ(i, tmp.c.r, tmp.c.g, tmp.c.b);
         seed.setXYZ(i, rnd(), rnd(), rnd());
         i++;
       }
+      if (part < 8) { after(0.03, () => gatherGrains(px, i, part + 1)); return; }
       gustGeo.setDrawRange(0, i);
       [pos, col, seed].forEach((a) => { a.needsUpdate = true; });
+    }
+
+    function releaseGust(toward) {
       gustUniforms.uTarget.value.copy(toward).setY(0);
       gustUniforms.uAge.value = 0;
       gust.visible = true;
@@ -898,6 +987,7 @@ const World = (() => {
     }
 
     function pulse(at, hex, power) {
+      stir(3);
       const i = pulseAt++ % 4;
       party.uPulse.value[i].set(at.x, at.z, uTime.value, power);
       party.uPulseTint.value[i].set(hex);
@@ -911,6 +1001,7 @@ const World = (() => {
     }
 
     function launch(x, y, z, hex, kind = 0) {
+      if (shot !== 'hero') stir(3);
       const i = burstAt++ % BURSTS;
       burstKinds[i] = kind;
       bursts[i].set(x, y, z, uTime.value + 1.1);
@@ -934,6 +1025,11 @@ const World = (() => {
       dropAt = uTime.value + DROP;
       shot = 'win';
       shotUntil = dropAt + beats / 2;
+      after(0.3, () => {
+        Rangoli.draw(grainPen, grainCanvas.width, artMoves);
+        const px = grainPen.getImageData(0, 0, grainCanvas.width, grainCanvas.width).data;
+        after(0.05, () => gatherGrains(px, 0, 1));
+      });
       after(0.85, () => releaseGust(toward));
       after(DROP, () => {
         jolt = 1;
@@ -970,6 +1066,7 @@ const World = (() => {
     }
 
     function sync(state, prev, live) {
+      stir(0.5);
       if (current && current.state === state) return;
       const setup = state.phase === 'setup';
       const people = setup ? state.draft.names.map((n, i) => ({ id: i + 1, on: !!String(n).trim(), chips: 0 })) : state.players;
@@ -1119,6 +1216,7 @@ const World = (() => {
     function updateCamera(dt) {
       if (shot === 'win' && uTime.value > shotUntil) { shotUntil = 0; shot = 'table'; }
       const goal = frame(dt);
+      gliding = !eye.ready || (shot !== 'hero' && (eye.p.distanceToSquared(tmp.p.fromArray(goal.p)) > 0.0004 || Math.abs(stage.y + stage.h / 2 - size.h / 2 + goal.oy - eye.oy) > 0.4));
       const k = eye.ready && !calm ? 1 - Math.exp(-dt * (shot === 'win' ? 1.7 : 2.6)) : 1;
       eye.ready = true;
       eye.p.lerp(tmp.p.fromArray(goal.p), k);
@@ -1137,20 +1235,31 @@ const World = (() => {
 
     const screen = (v) => { v.project(camera); return { x: (v.x * 0.5 + 0.5) * size.w, y: (0.5 - v.y * 0.5) * size.h }; };
 
+    const placed = new WeakMap();
+    const place = (el, x, y) => {
+      const to = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      if (placed.get(el) === to) return;
+      placed.set(el, to);
+      el.style.transform = to;
+    };
+
     function placeLabels() {
       if (!compact) {
         const spread = clamp(stage.w / stage.h / 1.5, 1, 1.26);
         labels.forEach(({ el, seat, w, h }) => {
           const at = screen(seatPoint(seat.angle, labelReach(seat.angle)).setY(0.05));
           const middle = stage.x + stage.w / 2;
-          const x = clamp(middle + (at.x - middle) * spread, stage.x + w / 2 + 8, stage.x + stage.w - w / 2 - 8);
-          const y = clamp(at.y, stage.y + h / 2 + 6, stage.y + stage.h - h / 2 - 6);
-          el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+          let x = clamp(middle + (at.x - middle) * spread, stage.x + w / 2 + 8, stage.x + stage.w - w / 2 - 8);
+          let y = clamp(at.y, stage.y + h / 2 + 6, stage.y + stage.h - h / 2 - 6);
+          const right = corner ? corner.right + 8 + w / 2 - x : 0;
+          const down = corner ? corner.bottom + 2 + h / 2 - y : 0;
+          if (right > 0 && down > 0) { if (right < down) x += right; else y += down; }
+          place(el, x, y);
         });
       }
       if (centre) {
         const at = shot === 'win' ? { x: stage.x + stage.w / 2, y: stage.y + stage.h * 0.6 } : screen(tmp.p.set(0, 0.1, 0));
-        centre.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -50%)`;
+        place(centre, at.x, at.y);
       }
     }
 
@@ -1161,14 +1270,17 @@ const World = (() => {
       if (moved) tableView = null;
       labels = [...root.querySelectorAll('[data-seat]')].map((li) => {
         const el = li.querySelector('.plaque');
+        if (compact) el.style.transform = '';
         return { el, seat: seatGroup.find((s) => s.id === Number(li.dataset.seat)), w: el.offsetWidth, h: el.offsetHeight };
       }).filter((l) => l.seat);
       centre = root.querySelector('.center-idle');
+      corner = root.querySelector('.game-line')?.getBoundingClientRect();
       camera.updateMatrixWorld();
       placeLabels();
     }
 
     function resize(w, h, dpr) {
+      stir(0.3);
       size = { w, h, dpr };
       tableView = null;
       renderer.setPixelRatio(dpr);
@@ -1261,15 +1373,48 @@ const World = (() => {
       potMesh.instanceColor.needsUpdate = true;
     }
 
+    function groundThings() {
+      let n = 0;
+      const put = (x, z, y, turn, across, deep, square, dark) => {
+        const lift = Math.max(0, y);
+        const k = dark * Math.exp(-lift * 3.2);
+        if (k < 0.02 || n >= contactMax) return;
+        contact.setMatrixAt(n, tmp.m.compose(tmp.p.set(x, 0, z), tmp.q.setFromEuler(tmp.e.set(0, turn, 0)), tmp.s.set(across + lift * 0.4, 1, deep + lift * 0.4)));
+        contactForm.setXY(n++, square, k);
+      };
+      seatGroup.forEach((s) => { if (s.g.visible) put(s.g.position.x, s.g.position.z, 0, 0, 0.42, 0.42, 0, 0.8); });
+      const cast = (s, x, z, y, wide, dark) => {
+        const dx = x - s.wick.x;
+        const dz = z - s.wick.z;
+        const far = Math.hypot(dx, dz) || 1;
+        const long = 0.2 + y * 0.7;
+        put(x + (dx / far) * long, z + (dz / far) * long, 0, Math.atan2(dx, dz), wide, wide + long, 0, dark * Math.min(1, s.level) * smooth(2.4, 0.6, far));
+      };
+      bankFeet.forEach(({ at, s, y }) => {
+        put(at.x, at.z, 0, 0, 0.43, 0.43, 0, 0.75);
+        cast(s, at.x, at.z, y, 0.34, 0.8);
+      });
+      cards.forEach((c, i) => {
+        if (c.s < 0.05) return;
+        const s = seatGroup[Math.floor(i / 3)];
+        if (i % 3 === 1 && c.p.y > 0.15 && c.p.y < 0.6) cast(s, c.p.x, c.p.z, c.p.y, 0.62, 0.8);
+        put(c.p.x, c.p.z, c.p.y - 0.02, Math.PI / 2 - seatGroup[Math.floor(i / 3)].angle, 0.5 * c.s, 0.62 * c.s, 1, 0.5);
+      });
+      pot.forEach((c) => { if (c.p.y < 1) put(c.p.x, c.p.z, c.p.y - CHIP.h / 2, 0, 0.4, 0.4, 0, 0.6); });
+      contact.count = n;
+      contact.instanceMatrix.needsUpdate = true;
+      contactForm.needsUpdate = true;
+    }
+
     function animateLamps(dt) {
       const t = uTime.value;
       seatGroup.forEach((s, i) => {
         s.level += (s.goal - s.level) * (1 - Math.exp(-dt * (s.goal > s.level ? 5 : 9)));
         if (s.goal === 0 && s.level < 0.02) s.level = 0;
         const flick = 0.9 + 0.1 * Math.sin(t * 11 + s.seed * 40) * Math.sin(t * 7.3 + s.seed * 90);
-        s.light.intensity = s.level * 4.6 * flick * Math.min(1, 5 / (current ? current.count : 5));
-        s.powder.material.emissiveIntensity += ((s.glow ? 0.75 + 0.25 * Math.sin(t * 2.6) : 0.1) - s.powder.material.emissiveIntensity) * 0.1;
-        lampFlames.data.setXYZW(i, 0.36 + 0.30 * Math.min(1.6, s.level), s.seed, s.g.visible ? Math.min(1.25, s.level * 1.1) : 0, 0);
+        s.light.intensity = Math.min(1, s.level) * 4.2 * flick * Math.min(1, 5 / (current ? current.count : 5));
+        s.powder.material.emissiveIntensity += ((s.glow ? 0.34 + 0.12 * Math.sin(t * 2.6) : 0.1) - s.powder.material.emissiveIntensity) * 0.1;
+        lampFlames.data.setXYZW(i, 0.36 + 0.24 * Math.min(1.6, s.level), s.seed, s.g.visible ? Math.min(0.85, s.level * 0.95) : 0, 0);
       });
       lampFlames.data.needsUpdate = true;
       floaters.forEach((f, i) => {
@@ -1320,6 +1465,7 @@ const World = (() => {
       key.intensity = 400 * house;
       grade.uniforms.uExposure.value = 1.12 * (shot === 'win' ? 0.5 + 0.6 * Math.min(1, house) + 0.12 * party.uKick.value : 0.5 + 0.5 * house);
       scene.environmentIntensity = 0.55 * (0.35 + 0.65 * house);
+      stone.material.envMapIntensity = scene.environmentIntensity * 0.36;
       bankMesh.position.y = on ? Math.abs(Math.sin(party.uBeat.value * Math.PI)) * 0.13 : 0;
 
       const bar = party.uBeat.value % 16;
@@ -1352,6 +1498,7 @@ const World = (() => {
       dance(dt);
       const aces = shot === 'win' ? party.uDisco.value : 0;
       hero.visible = heroMix > 0.01 || aces > 0.02;
+      hero.rotation.set(aces > 0.02 ? 0 : -0.06, aces > 0.02 ? 0 : Math.sin(uTime.value * 0.45) * 0.2, 0);
       hero.children.forEach((card) => {
         const { k } = card.userData;
         const t = uTime.value;
@@ -1362,8 +1509,8 @@ const World = (() => {
           card.scale.setScalar(1.7 * aces);
           return;
         }
-        card.position.set(k * 1.12, 1.05 + 1.0 * heroMix - Math.abs(k) * 0.14 + Math.sin(t * 0.9 + k * 1.3) * 0.07, 0.25 - Math.abs(k) * 0.16);
-        card.rotation.set(-0.06, Math.PI + Math.sin(t * 0.45 + k) * 0.22 + (1 - heroMix) * 7, k * 0.17);
+        card.position.set(k * 1.0, 1.05 + 1.0 * heroMix - Math.abs(k) * 0.12 + Math.sin(t * 0.9 + k * 0.7) * 0.05, 0.2 + k * 0.075);
+        card.rotation.set(0, Math.PI + (1 - heroMix) * 7, k * 0.17);
         card.scale.setScalar(2.35 * Math.max(0.001, heroMix));
       });
 
@@ -1379,9 +1526,16 @@ const World = (() => {
       art.visible = artUniforms.uFade.value > 0.01;
       art.scale.setScalar(Math.max(0.01, artRadius));
 
-      animateCards();
-      animateChips(dt);
+      const was = busy;
+      busy = isBusy();
+      frames++;
       animateLamps(dt);
+      if (busy || was) {
+        animateCards();
+        animateChips(dt);
+        groundThings();
+        renderer.shadowMap.needsUpdate = true;
+      }
       updateCamera(dt);
       placeLabels();
       if (!warmed) [beams, confetti, floor, rig, gust].forEach((x) => { x.visible = true; });
@@ -1398,6 +1552,8 @@ const World = (() => {
       loadPhysics,
       renderer,
       camera,
+      // Frames a second worth drawing now: full speed while something moves, less for the hero, few when only flames flicker.
+      rate: () => (shot !== 'hero' && isBusy() ? 60 : shot === 'hero' || Math.abs(pointer.x - pointer.sx) + Math.abs(pointer.y - pointer.sy) > 0.02 ? 30 : 20),
       look(x, y) { pointer.x = x; pointer.y = y; },
       isCinematic: () => shot === 'win',
       isParty: () => shot === 'win' && uTime.value >= dropAt,

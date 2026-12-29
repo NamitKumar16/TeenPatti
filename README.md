@@ -2,7 +2,7 @@
 
 A 3D chip table for playing Teen Patti with real cards, set on dark water on Diwali night. Bring the deck, and the app handles the chips, the pot and who owes whom, in rupees.
 
-It doesn't deal cards or read hands. Players look at their own cards and tell the app who won.
+There are two ways to play. With real cards, everyone shares one device and tells the app who won. Online, the app deals, each player sees only their own cards on their own device, and it finds the winner.
 
 ## Run it
 
@@ -10,7 +10,33 @@ Open `index.html` in a browser. There is nothing to install or build, and it wor
 
 The 3D scene needs WebGL 2. Without it, or on a device too slow to run it, the app switches to a flat table with the same game.
 
-The game runs on one shared device at the table. Players don't connect from their own phones.
+That is the real-card table, on one shared device.
+
+## Play online (this computer only for now)
+
+```sh
+node server.js
+```
+
+It prints a private host link. Open it to create a room, then share the room ID. Only someone with the host link can create rooms. The server answers only to this computer, so friends can't join from elsewhere yet, and rooms are lost when it stops.
+
+To try it alone, open the player link in a second browser or a private window for each extra player.
+
+- The host picks a game before each round: normal, or one of 30 variations such as 21 Burst, Thumka, Waterfall, Khush Na Khush, Muflis and AK47.
+- Everyone then sees the rules of that game. The cards are dealt when all are ready, or after 1 minute.
+- The host deals and also plays. Everyone else joins with the room ID and their name.
+- Cards are dealt and kept on the server. A player's screen only gets their own cards, plus hands on show or in their own side show.
+- A turn lasts 2 minutes, then the player packs. A player who has lost the connection gets 20 seconds. Reloading keeps your seat.
+- Your cards appear big, then move to your corner. Tap them to see them big again.
+- After a side show or a show, everyone allowed to see the cards gets up to 15 seconds and a sentence on why that hand won.
+- A player who runs out of chips can add more, or someone can lend them some, and play goes on in the same room.
+- Friends can join at any time with the same room ID, and get cards from the next round.
+
+The agreed rules, and the games still to be added, are in `docs/online-rules.md`.
+
+## Speed
+
+The 3D scene draws up to 60 frames a second while something moves and about 20 when only the lamps flicker. Weaker graphics chips start with a lighter scene. If that is still too slow, the picture gets less sharp, and in the end the app switches to the flat table.
 
 ## The table
 
@@ -66,14 +92,22 @@ Games are stored in the browser's `localStorage`, so a game stays in the browser
 | `sfx-data.js` | Generated file with the sound clips embedded |
 | `styles.css` | All styling |
 | `test.js` | Engine tests, including random-play checks that chips always balance |
+| `online.html`, `online.js` | The online page and its connection to the server |
+| `cards.js` | Shuffling and hand ranking |
+| `games.js` | The variations: cards dealt, jokers, and who wins |
+| `room.js` | One online room: who may do what, turn timer, and who sees which cards |
+| `server.js` | Local server for the online game |
+| `test-online.js`, `test-games.js` | Online and variation tests, including checks that no hidden card reaches another player |
 | `assets/` | Textures, card back and font |
 
 ## Tests
 
-Tests need [Node.js](https://nodejs.org) and take about a minute:
+Tests need [Node.js](https://nodejs.org):
 
 ```sh
 node test.js
+node test-online.js
+node test-games.js
 ```
 
 They cover the engine and check that every screen renders. They don't run in a real browser, so check sound, animation and layout by hand.
@@ -88,3 +122,13 @@ They cover the engine and check that every screen renders. They don't run in a r
 | Yatra One and Mukta fonts | [Google Fonts](https://fonts.google.com/specimen/Yatra+One) | SIL Open Font License |
 | Three.js | [threejs.org](https://threejs.org) | MIT |
 | Rapier physics | [rapier.rs](https://rapier.rs) | Apache 2.0 |
+
+## Skills used
+
+Built with [Claude Code](https://claude.com/claude-code), using these skills. They are not needed to run the app.
+
+- **3D scene:** `threejs-aaa-graphics-builder` from [majidmanzarpour/threejs-game-skills](https://github.com/majidmanzarpour/threejs-game-skills), `threejs-performance` from [CloudAI-X/threejs-skills](https://github.com/CloudAI-X/threejs-skills), and `threejs-lighting-and-gi`, `threejs-shadow-systems`, `threejs-procedural-materials`, `threejs-visual-validation` from [scottstts/Threejs-Awesome-Graphics-Agent-Skills](https://github.com/scottstts/Threejs-Awesome-Graphics-Agent-Skills)
+- **Look and layout:** `frontend-design`, `ui-craft` (with its `animate`, `bolder`, `delight`, `polish` and `harden` passes), `ui-ux-pro-max`, `design-taste-frontend`, `high-end-visual-design`, `hallmark`, `unslop-ui`, `refactoring-ui`, `better-interface`, `better-ui`, `better-layout`, `better-colors`, `better-typography`, `better-writing`
+- **Motion:** `animate`, `better-motion`, `improve-animations`, `animation-performance`
+- **Phones, accessibility and checks:** `mobile-native`, `better-accessibility`, `web-design-guidelines`, `fix-layout-shift`, `break-ui`
+- **Planning and testing:** `brainstorming`, `test-driven-development`

@@ -1,7 +1,7 @@
 const Engine = (() => {
   const MAX_PLAYERS = 10;
   const MAX_UNDO = 60;
-  const DEFAULTS = { boot: 10, stack: 1000, style: 'double', maxBlinds: 0, stakeCap: 0, potLimit: 0, sideshow: true, sideshowForced: true };
+  const DEFAULTS = { boot: 10, stack: 1000, style: 'classic', maxBlinds: 2, stakeCap: 0, potLimit: 0, life: 0, sideshow: true, sideshowForced: true };
 
   const fail = (msg) => { throw new Error(msg); };
   const inr = (n) => '₹' + Number(n).toLocaleString('en-IN');
@@ -33,15 +33,16 @@ const Engine = (() => {
 
   function cleanSettings(raw) {
     const boot = whole(raw.boot, 1, 'Boot');
-    const stack = whole(raw.stack, boot, 'Starting chips');
+    const stack = whole(raw.stack, boot, 'Chips per player');
     const stakeCap = whole(raw.stakeCap || 0, 0, 'Stake cap');
     if (stakeCap && stakeCap < boot) fail('Stake cap must be at least the boot, or 0 for no cap.');
     return {
       boot,
       stack,
       stakeCap,
-      maxBlinds: whole(raw.maxBlinds || 0, 0, 'Blind limit'),
+      maxBlinds: whole(raw.maxBlinds || 0, 0, 'Blind turns'),
       potLimit: whole(raw.potLimit || 0, 0, 'Pot limit'),
+      life: whole(raw.life || 0, 0, 'Life cost'),
       style: raw.style === 'classic' ? 'classic' : 'double',
       sideshow: !!raw.sideshow,
       sideshowForced: raw.sideshowForced !== false,
@@ -183,6 +184,7 @@ const Engine = (() => {
 
   function options(s) {
     if (s.phase !== 'betting' || s.round.pending) return null;
+    const set = { ...s.settings, ...s.round.rules };
     const { stake } = s.round;
     const seat = seatOf(s, s.round.turn);
     const p = player(s, seat.id);
@@ -191,12 +193,12 @@ const Engine = (() => {
       const owed = owedBy(s, seat.id);
       return { id: seat.id, status: seat.status, mustSee: false, matching: true, call: Math.min(owed, p.chips), callAllIn: p.chips <= owed, shortBy: Math.max(0, owed - p.chips), raise: null, show: null, sideshow: null };
     }
-    const mustSee = seat.status === 'blind' && s.settings.maxBlinds > 0 && seat.blinds >= s.settings.maxBlinds;
+    const mustSee = seat.status === 'blind' && set.maxBlinds > 0 && seat.blinds >= set.maxBlinds;
     const cap = s.settings.stakeCap;
     const canRaise = s.settings.style === 'classic' && !mustSee && p.chips >= base * 2 && (!cap || stake * 2 <= cap);
     const liveCount = live(s).length;
     const target = prevLive(s, seat.id);
-    const canSideshow = s.settings.sideshow && seat.status === 'seen' && liveCount >= 3 && p.chips > base && target && target.status === 'seen';
+    const canSideshow = set.sideshow && seat.status === 'seen' && liveCount >= 3 && p.chips > base && target && target.status === 'seen';
     return {
       id: seat.id,
       status: seat.status,
@@ -205,7 +207,7 @@ const Engine = (() => {
       callAllIn: p.chips <= base,
       shortBy: mustSee ? 0 : Math.max(0, base - p.chips),
       raise: canRaise ? base * 2 : null,
-      show: liveCount === 2 && !mustSee ? Math.min(base, p.chips) : null,
+      show: liveCount === 2 && !mustSee && !set.noShow ? Math.min(base, p.chips) : null,
       sideshow: canSideshow ? { cost: base, target: target.id } : null,
     };
   }
@@ -322,11 +324,12 @@ const Engine = (() => {
       s.label = `${p.name} ${p.sitting ? 'sat back in' : 'sat out'}`;
     },
 
-    startRound(s) {
+    startRound(s, { rules = {} }) {
       inLobby(s);
       const { boot } = s.settings;
-      const ready = s.players.filter((p) => p.sitting && p.chips >= boot);
-      if (ready.length < 2) fail(`At least 2 players need ${inr(boot)} or more to start.`);
+      const entry = rules.entry || boot;
+      const ready = s.players.filter((p) => p.sitting && p.chips >= entry);
+      if (ready.length < 2) fail(`At least 2 players need ${inr(entry)} or more to start.`);
       const order = s.players.map((p) => p.id);
       const from = order.indexOf(s.dealerId);
       let dealer = null;
@@ -339,6 +342,7 @@ const Engine = (() => {
       s.last = null;
       s.round = {
         n: s.roundNo,
+        rules,
         stake: boot,
         turn: dealer,
         pending: null,
@@ -346,7 +350,7 @@ const Engine = (() => {
         log: [],
         moves: [],
         pots: [{ amount: 0, eligible: ready.map((p) => p.id) }],
-        seats: ready.map((p) => ({ id: p.id, status: 'blind', folded: false, allIn: false, blinds: 0, paid: 0, won: 0 })),
+        seats: ready.map((p) => ({ id: p.id, status: rules.noBlind ? 'seen' : 'blind', folded: false, allIn: false, blinds: 0, paid: 0, won: 0 })),
       };
       s.phase = 'betting';
       s.round.seats.forEach((seat) => pay(s, seat, boot));
@@ -404,6 +408,50 @@ const Engine = (() => {
       toShowdown(s, 'show');
     },
 
+    ante(s, { text }) {
+      inBetting(s);
+      const seat = seatOf(s, s.round.turn);
+      const { paid, toOpen } = pay(s, seat, s.settings.boot);
+      mark(s, seat.allIn ? 'allin' : 'chaal', [seat.id], paid);
+      log(s, `${player(s, seat.id).name} paid ${inr(paid)} and ${text}`);
+      if (seat.allIn) closePot(s, toOpen);
+      if (!roundEnded(s)) advance(s);
+    },
+
+    drop(s, { ids, text }) {
+      inBetting(s);
+      ids.forEach((id) => { seatOf(s, id).folded = true; });
+      if (ids.length) mark(s, 'pack', ids);
+      log(s, text);
+      if (ids.length && !roundEnded(s) && ids.includes(s.round.turn)) advance(s);
+    },
+
+    turn(s, { id, text }) {
+      inBetting(s);
+      s.round.turn = seatOf(s, id).id;
+      if (text) log(s, text);
+    },
+
+    life(s, { id, amount, out }) {
+      inBetting(s);
+      const seat = seatOf(s, id);
+      const p = player(s, id);
+      const paid = Math.min(amount, p.chips);
+      p.chips -= paid;
+      seat.paid += paid;
+      openPot(s).amount += paid;
+      mark(s, out ? 'pack' : 'chaal', [id], paid);
+      log(s, `${p.name} lost ${out ? 'the last life and is out' : 'a life'}. ${inr(paid)} goes in the pot`);
+      if (!out) return;
+      seat.folded = true;
+      if (live(s).length === 1) toShowdown(s, 'lives');
+    },
+
+    reveal(s) {
+      inBetting(s);
+      toShowdown(s, 'reveal');
+    },
+
     sideshow(s) {
       inBetting(s);
       const o = options(s);
@@ -443,20 +491,17 @@ const Engine = (() => {
       if (!roundEnded(s)) advance(s);
     },
 
-    award(s, { winners }) {
+    award(s, { winners, parts = [winners] }) {
       if (s.phase !== 'showdown') fail('There is no pot to award.');
       const sd = s.round.showdown;
       const pot = sd.pots[sd.idx];
-      const chosen = pot.live.filter((id) => winners.includes(id));
-      if (!chosen.length) fail('Pick who won this pot.');
-      const share = Math.floor(pot.amount / chosen.length);
-      let spare = pot.amount - share * chosen.length;
-      chosen.forEach((id) => {
-        const amount = share + (spare > 0 ? 1 : 0);
-        spare = Math.max(0, spare - 1);
-        player(s, id).chips += amount;
-        seatOf(s, id).won += amount;
-      });
+      const split = (total, ways) => ways.map((_, i) => Math.floor(total / ways.length) + (i < total % ways.length ? 1 : 0));
+      const groups = parts.map((ids) => pot.live.filter((id) => ids.includes(id)));
+      if (groups.some((ids) => !ids.length)) fail('Pick who won this pot.');
+      split(pot.amount, groups).forEach((total, g) => split(total, groups[g]).forEach((amount, i) => {
+        player(s, groups[g][i]).chips += amount;
+        seatOf(s, groups[g][i]).won += amount;
+      }));
       sd.idx++;
       resolveUncontested(s);
     },

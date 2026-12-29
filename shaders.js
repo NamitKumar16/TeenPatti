@@ -69,7 +69,7 @@ const Shaders = (() => {
           vec3 tint = mix(vec3(0.05, 0.75, 0.62), vec3(0.95, 0.12, 0.55), smoothstep(0.12, 0.6, h + 0.2 * sin(fold)));
           col += tint * curtain * smoothstep(0.03, 0.2, h) * smoothstep(0.95, 0.25, h) * glow * 0.5;
         }
-        if (uDisco > 0.01) {
+        if (uDisco > 0.3) {
           float bars = 236.0;
           float at = fract(ang / 6.28318) * bars;
           float bar = floor(at);
@@ -77,7 +77,7 @@ const Shaders = (() => {
           float now = mix(chance(vec2(bar, beat)), chance(vec2(bar, beat + 1.0)), smoothstep(0.0, 1.0, fract(uBeat * 2.0)));
           float level = (0.05 + 0.21 * now * now) * (0.7 + 0.3 * uKick) * uDisco;
           float led = step(0.16, fract(at)) * step(0.22, fract(h * 120.0));
-          col += neon(bar / bars * 4.0 + uBeat * 0.03) * led * step(h, level) * step(0.001, d.y) * (0.16 + 0.75 * smoothstep(0.0, 0.26, h));
+          col += neon(bar / bars * 4.0 + uBeat * 0.03) * led * step(h, level) * smoothstep(0.3, 0.55, uDisco) * step(0.001, d.y) * (0.16 + 0.75 * smoothstep(0.0, 0.26, h));
         }
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -487,9 +487,25 @@ const Shaders = (() => {
   const stoneBody = `
     float sr = length(vLocal.xz);
     float grain = fbm(vLocal.xz * 9.0) * 0.6 + noise(vLocal.xz * 60.0) * 0.4;
-    float vein = smoothstep(0.035, 0.0, abs(fbm(vLocal.xz * 1.1 + 3.0) - 0.47));
-    diffuseColor.rgb *= 0.65 + 0.7 * grain;
-    diffuseColor.rgb += vec3(0.05, 0.07, 0.075) * vein * 0.6;
+    vec2 sp = mat2(0.82, -0.57, 0.57, 0.82) * vLocal.xz;
+    float fold = fbm(sp * 0.45 + 4.0) - 0.5;
+    float jag = fbm(sp * 1.9 + 11.0) - 0.5;
+    float fine = noise(sp * 11.0) - 0.5;
+    float v1 = sp.y * 0.34 + sp.x * 0.05 + fold * 1.15 + jag * 0.2 + fine * 0.022;
+    float v2 = sp.x * 0.52 - sp.y * 0.38 + fold * 0.9 - jag * 0.36 + fine * 0.035 + 0.3;
+    float thick = smoothstep(0.35, 0.8, noise(sp * 0.8 + 31.0));
+    float px = max(length(vec2(length(dFdx(sp)), length(dFdy(sp)))), 1e-5);
+    float g1 = max(length(vec2(dFdx(v1), dFdy(v1))) / px, 0.22), g2 = max(length(vec2(dFdx(v2), dFdy(v2))) / px, 0.22);
+    float d1 = abs(fract(v1) - 0.5) / g1, d2 = abs(fract(v2) - 0.5) / g2;
+    float w1 = mix(0.004, 0.034, thick * thick), w2 = 0.005;
+    float a1 = min(px, 0.05), a2 = a1;
+    float clean = smoothstep(0.6, 0.85, distance(vLocal.xz, vec2(3.12, 3.25)));
+    float vein = clean * (1.0 - smoothstep(w1, w1 + a1 + 0.006, d1)) * smoothstep(0.25, 0.6, noise(sp * 0.6 + 8.0)) * smoothstep(0.1, 0.34, length(vec2(dFdx(v1), dFdy(v1))) / px);
+    vein = max(vein, (1.0 - smoothstep(w2, w2 + a2 + 0.004, d2)) * 0.6 * smoothstep(0.45, 0.7, noise(sp * 0.9 + 47.0)));
+    float haze = exp(-d1 * 6.0) * thick;
+    diffuseColor.rgb *= 0.55 + 0.5 * grain + 1.1 * smoothstep(0.35, 0.75, fbm(sp * 0.7 + 60.0));
+    diffuseColor.rgb += vec3(0.045, 0.034, 0.022) * haze;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.35, 0.21) * (0.6 + 0.8 * grain), vein * (0.35 + 0.5 * thick));
     float top = step(0.0, vLocal.y);
     float inlay = max(smoothstep(0.035, 0.022, abs(sr - 4.92)), max(smoothstep(0.018, 0.010, abs(sr - 3.12)), smoothstep(0.018, 0.010, abs(sr - 3.02))));
     float sa = abs(fract(atan(vLocal.z, vLocal.x) / 6.28318 * 72.0) - 0.5);
@@ -497,7 +513,32 @@ const Shaders = (() => {
     inlay *= top;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.62, 0.22), inlay);`;
 
-  return { NOISE, PARTY, mirror, beams, floor, confetti, sky, water, flame, smoke, fireworks, gust, grade, chipBody, stoneBody };
+  const petalBody = `
+    float pu = vColor.a * 2.0 - 1.0;
+    float pv = clamp(vLocal.z / 2.1, 0.0, 1.0);
+    float ribs = abs(fract(pu * 7.0 + sin(pv * 5.0) * 0.12 * pu) - 0.5) * 2.0;
+    float rib = smoothstep(0.75, 1.0, ribs) * (1.0 - pv * 0.7);
+    float mid = smoothstep(0.09, 0.0, abs(pu)) * (1.0 - pv);
+    diffuseColor.a = 1.0;
+    diffuseColor.rgb *= 0.88 + 0.22 * noise(vec2(pu * 38.0, pv * 5.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.32, 0.5), 0.6 * rib + 0.5 * mid);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.72, 0.78), 0.35 * smoothstep(0.72, 1.0, abs(pu)) * smoothstep(0.15, 0.6, pv));
+    diffuseColor.rgb *= mix(0.16, 1.0, smoothstep(0.12, 0.62, pv));`;
+
+  const powderBody = `
+    float pr = length(vLocal.xz);
+    float lump = fbm(vLocal.xz * 7.0);
+    float bank = smoothstep(0.13, 0.02, abs(pr - 0.53 - (lump - 0.5) * 0.05));
+    float speck = noise(mat2(0.8, -0.6, 0.6, 0.8) * vLocal.xz * 130.0) * 0.6 + noise(vLocal.xz * 57.0) * 0.4;
+    diffuseColor.a *= smoothstep(0.0, 0.4, bank * 1.3 - speck * 0.9);
+    diffuseColor.rgb *= 0.55 + 0.8 * speck;`;
+
+  const contact = {
+    vertexShader: `attribute vec2 aForm; varying vec2 vAt; varying vec2 vForm; void main() { vAt = position.xz; vForm = aForm; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec2 vAt; varying vec2 vForm; void main() { vec2 q = abs(vAt); float d = mix(length(q), pow(dot(pow(q, vec2(5.0)), vec2(1.0)), 0.2), vForm.x); gl_FragColor = vec4(0.0, 0.0, 0.0, vForm.y * smoothstep(1.0, 0.45, d)); }`,
+  };
+
+  return { petalBody, powderBody, contact, NOISE, PARTY, mirror, beams, floor, confetti, sky, water, flame, smoke, fireworks, gust, grade, chipBody, stoneBody };
 })();
 
 if (typeof module !== 'undefined') module.exports = Shaders;

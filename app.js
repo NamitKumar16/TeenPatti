@@ -1,9 +1,11 @@
 const KEY = 'teen-patti-table';
 const root = document.getElementById('root');
+const online = typeof Online !== 'undefined';
 const ui = { sheet: null, error: '', selected: [], returnTo: null, sound: Sound.isOn() };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function load() {
+  if (online) return Online.blank();
   let raw = null;
   try {
     raw = localStorage.getItem(KEY);
@@ -19,6 +21,7 @@ function load() {
 let state = load();
 
 function save() {
+  if (online) return;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
@@ -38,15 +41,29 @@ let density = 1;
 let lastFrame = 0;
 let lastTouch = 0;
 let slow = { sum: 0, count: 0 };
+let resized = false;
+let napping = 0;
+let lastRate = 0;
+
+function weakGraphics() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return true;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return navigator.deviceMemory <= 4 || (navigator.hardwareConcurrency <= 4 && !/Apple/.test(name))
+    || /Intel(?!.*Arc)|Mali|PowerVR|Adreno.* [3-6]\d\d|SwiftShader|llvmpipe|Basic Render|Radeon\(TM\) Graphics/.test(name);
+}
 
 function openWorld() {
+  const light = weakGraphics();
   try {
-    world = World.create(canvas, { calm: calm(), breakdown: View.breakdown, small: !wide.matches });
+    world = World.create(canvas, { calm: calm(), breakdown: View.breakdown, small: !wide.matches, light });
   } catch {
     canvas.hidden = true;
     return;
   }
-  density = Math.min(devicePixelRatio || 1, wide.matches ? 1.75 : 2);
+  density = Math.min(devicePixelRatio || 1, light ? 1 : 1.5);
   document.body.classList.add('has-scene');
   world.onBoom = Sound.boom;
   world.beatClock = Sound.beat;
@@ -55,7 +72,7 @@ function openWorld() {
   const script = document.createElement('script');
   script.src = 'vendor/rapier.js';
   script.onload = () => world && world.loadPhysics(RapierModule).catch(() => {});
-  document.head.append(script);
+  if (!light) (window.requestIdleCallback || setTimeout)(() => document.head.append(script));
 }
 
 function closeWorld() {
@@ -79,29 +96,44 @@ function frameWorld() {
   world.bind(root, stage, compact);
 }
 
-function watchSpeed(gap) {
-  slow.sum += gap;
+function watchSpeed(gap, want) {
+  slow.sum += gap - want;
   slow.count++;
-  if (slow.count < 50) return;
-  const average = slow.sum / slow.count;
+  if (slow.count < 24) return;
+  const late = slow.sum / slow.count;
   slow = { sum: 0, count: 0 };
-  if (average > 110 && density <= 0.75) closeWorld();
-  else if (average > 24 && density > 0.75) {
-    density = Math.max(0.75, density * 0.8);
+  if (late > 45 && density <= 0.65) closeWorld();
+  else if (late > 8 && density > 0.65) {
+    density = Math.max(0.65, density * Math.max(0.6, Math.sqrt(want / (want + late))));
     world.resize(innerWidth, innerHeight, density);
   }
 }
 
+function wake() {
+  if (!napping) return;
+  clearTimeout(napping);
+  napping = 0;
+  requestAnimationFrame(drawFrame);
+}
+
 function drawFrame(now) {
   if (!world) return;
-  requestAnimationFrame(drawFrame);
   const gap = now - lastFrame;
-  const resting = now - lastTouch > 25000;
-  if (resting && gap < 30) return;
+  let rate = world.rate();
+  if (rate < 60 && (now - lastTouch > 25000 || root.querySelector('dialog'))) rate = 15;
+  if (rate >= 30) requestAnimationFrame(drawFrame);
+  else napping = setTimeout(() => { napping = 0; requestAnimationFrame(drawFrame); }, 1000 / rate - 12);
+  if (gap < 1000 / rate - 6) return;
   lastFrame = now;
-  if (!resting && gap < 500) watchSpeed(gap);
+  if (rate >= 30 && rate === lastRate && gap < 500) watchSpeed(gap, 1000 / rate);
+  lastRate = rate;
   if (!world) return;
   try {
+    if (resized) {
+      resized = false;
+      world.resize(innerWidth, innerHeight, density);
+      frameWorld();
+    }
     world.tick(Math.min(gap / 1000, 0.05));
     if (document.body.classList.contains('cinematic') && !world.isCinematic()) Sound.endParty();
     document.body.classList.toggle('cinematic', world.isCinematic());
@@ -190,7 +222,7 @@ function flyChips(prev) {
           { transform: `translate(${from.x - 11}px, ${from.y - 11}px)`, opacity: 1 },
           { transform: `translate(${to.x - 11}px, ${to.y - 11}px)`, opacity: 1 },
         ],
-        { duration: 340, delay: i * 45, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+        { duration: 340, delay: i * 45, easing: EASE, fill: 'backwards' },
       ).onfinish = () => chip.remove();
     }
   });
@@ -206,9 +238,58 @@ function dealCards() {
     const dy = potBox.top + potBox.height / 2 - box.top - box.height / 2;
     el.animate(
       [{ transform: `translate(${dx}px, ${dy}px) scale(0.6)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-      { duration: 300, delay: i * 50, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+      { duration: 300, delay: i * 50, easing: EASE, fill: 'backwards' },
     );
   });
+}
+
+const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+function slideIn(dialog) {
+  if (calm()) return;
+  dialog.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 320, easing: EASE });
+  dialog.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out', pseudoElement: '::backdrop' });
+}
+
+function riseIn(dialog) {
+  if (calm()) return;
+  dialog.animate([{ opacity: 0, transform: 'translateY(16px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE });
+}
+
+function slideOut(dialog, from, scroll) {
+  const scrim = document.createElement('div');
+  scrim.className = 'leaving';
+  scrim.inert = true;
+  dialog.removeAttribute('id');
+  scrim.append(dialog);
+  document.body.append(scrim);
+  dialog.querySelector('.sheet-body').scrollTop = scroll;
+  dialog.animate([{ transform: from }, { transform: 'translateX(100%)' }], { duration: 220, easing: EASE, fill: 'forwards' });
+  scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }).onfinish = () => scrim.remove();
+}
+
+const amountOf = (el) => Number(el.textContent.replace(/\D/g, ''));
+function readAmounts() {
+  return new Map([...root.querySelectorAll('.pot-amount, .seat-chips')].map((el) => [el.closest('[data-seat]')?.dataset.seat || 'pot', { el, amount: amountOf(el) }]));
+}
+
+function rollAmount(el, from, to) {
+  const start = performance.now();
+  const step = (now) => {
+    if (!el.isConnected) return;
+    const t = Math.min(1, Math.max(0, (now - start) / 350));
+    el.textContent = Engine.inr(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  step(start);
+}
+
+function showChange(shown) {
+  readAmounts().forEach(({ el, amount }, key) => {
+    const old = shown.get(key);
+    if (old && old.amount !== amount) rollAmount(el, old.amount, amount);
+  });
+  root.querySelector('.panel-lead')?.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'ease-out' });
 }
 
 function celebrate() {
@@ -239,7 +320,7 @@ function winCue() {
 function playCue(action, prev) {
   if (action.type === 'startRound') {
     Sound.endParty();
-    if (!prev.round && state.round) Sound.deal(state.round.seats.length);
+    if (state.round && (!prev.round || prev.online?.khush)) Sound.deal(state.round.seats.length);
     if (!state.round) winCue();
     return;
   }
@@ -254,12 +335,12 @@ function playCue(action, prev) {
     else Sound.bet();
     return;
   }
-  const cues = { fold: 'pack', see: 'see', sideshow: 'sideshow', sideshowReply: 'see', sideshowResult: 'pack', rebuy: 'stack', borrow: 'stack', repay: 'stack', award: 'tick' };
+  const cues = { fold: 'pack', see: 'see', sideshow: 'sideshow', sideshowReply: 'see', sideshowResult: 'pack', rebuy: 'stack', borrow: 'stack', repay: 'stack', award: 'tick', ante: 'bet', drop: 'pack', life: 'pack', keep: 'see', swap: 'sideshow' };
   if (cues[action.type]) Sound[cues[action.type]]();
 }
 
 function focusSelector(el) {
-  if (!el || !el.dataset) return null;
+  if (!el || !el.dataset || (online && el.matches('input'))) return null;
   if (el.dataset.do) return `[data-do="${el.dataset.do}"]${el.dataset.arg !== undefined ? `[data-arg="${el.dataset.arg}"]` : ''}`;
   const form = el.closest('form[data-form]');
   if (form) return `form[data-form="${form.dataset.form}"]${form.dataset.id ? `[data-id="${form.dataset.id}"]` : ''} button[type="submit"]`;
@@ -267,10 +348,15 @@ function focusSelector(el) {
 }
 
 function closeSheet() {
+  const dialog = root.querySelector('#sheet[open]');
+  const from = dialog && getComputedStyle(dialog).transform;
+  const scroll = dialog && dialog.querySelector('.sheet-body').scrollTop;
   ui.returnTo = `[data-do="sheet"][data-arg="${ui.sheet}"]`;
   ui.sheet = null;
+  ui.rules = null;
   ui.error = '';
   render();
+  if (dialog && !calm()) slideOut(dialog, from, scroll);
 }
 
 function render(prev, action) {
@@ -278,20 +364,31 @@ function render(prev, action) {
   ui.returnTo = null;
   const sheetBody = root.querySelector('.sheet-body');
   const scroll = sheetBody ? sheetBody.scrollTop : 0;
+  const dialogKey = (el) => el && (el.dataset.key || el.id);
+  const wasOpen = dialogKey(root.querySelector('dialog'));
 
+  const shown = prev && prev.phase !== 'setup' && state.phase !== 'setup' && !calm() ? readAmounts() : null;
+
+  const typed = online ? Online.keepTyped() : null;
   root.innerHTML = View.render(state, ui);
 
   const dialog = root.querySelector('dialog');
   if (dialog) {
     dialog.showModal();
-    dialog.querySelector('.sheet-body').scrollTop = scroll;
+    const same = wasOpen === dialogKey(dialog);
+    if (same) dialog.querySelector('.sheet-body').scrollTop = scroll;
+    else if (dialog.id === 'must') riseIn(dialog);
+    else slideIn(dialog);
   }
+  if (typed) typed();
+  if (shown) showChange(shown);
   const refocus = focusKey && root.querySelector(focusKey);
   if (refocus && !refocus.disabled) refocus.focus();
-  else if (!dialog && (prev || ui.error)) (root.querySelector('.panel') || root.querySelector('#setup button[type="submit"]'))?.focus();
+  else if (!dialog && !document.activeElement?.closest('form') && (prev || ui.error)) (root.querySelector('.panel') || root.querySelector('#setup button[type="submit"]'))?.focus();
   if (world) {
     try {
       world.sync(state, prev, action);
+      wake();
       frameWorld();
     } catch (e) {
       console.error(e);
@@ -309,22 +406,39 @@ function render(prev, action) {
   } catch {}
 }
 
+function landed(prev, action) {
+  render(prev, action);
+  playCue(action, prev);
+  navigator.vibrate?.(prev.round && !state.round ? [30, 60, 30, 60, 90] : 12);
+  Sound.tension(state.round ? Math.log10(1 + Engine.potTotal(state) / state.settings.boot) / 3 : 0);
+}
+
 function commit(action) {
+  if (online) { Online.act(action); return; }
   const prev = state;
   try {
     state = Engine.dispatch(state, action);
     ui.error = '';
     ui.selected = [];
     save();
-    render(prev, action);
-    playCue(action, prev);
-    navigator.vibrate?.(prev.round && !state.round ? [30, 60, 30, 60, 90] : 12);
-    Sound.tension(state.round ? Math.log10(1 + Engine.potTotal(state) / state.settings.boot) / 3 : 0);
+    landed(prev, action);
   } catch (e) {
     ui.error = e.message;
     render();
     Sound.nope();
   }
+}
+
+const RULE_FIELDS = { Boot: 'boot', 'Chips per player': 'stack', 'Stake cap': 'stakeCap', 'Blind turns': 'maxBlinds', 'Pot limit': 'potLimit' };
+function pointAtError(form) {
+  const rule = Object.keys(RULE_FIELDS).find((label) => ui.error.startsWith(label));
+  const field = form && (rule ? form.elements[RULE_FIELDS[rule]] : (/name|players/i.test(ui.error) && [...form.querySelectorAll('input[name="player"]')].find((el) => !el.value.trim())));
+  if (!field) return;
+  const more = field.closest('details');
+  if (more) more.open = true;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', 'error');
+  field.focus();
 }
 
 function readRules(form) {
@@ -338,6 +452,7 @@ function readRules(form) {
     potLimit: data.get('potLimit'),
     sideshow: data.has('sideshow'),
     sideshowForced: data.has('sideshowForced'),
+    life: data.get('life'),
   };
 }
 
@@ -421,15 +536,29 @@ const forms = {
   repay(form, data) { commit({ type: 'repay', from: Number(form.dataset.from), to: Number(form.dataset.to), amount: data.get('amount') }); },
   addPlayer(form, data) { commit({ type: 'addPlayer', name: data.get('name') }); },
   settings(form) {
-    commit({ type: 'settings', settings: readRules(form) });
-    if (!ui.error) ui.sheet = null;
-    render();
+    ui.rules = readRules(form);
+    commit({ type: 'settings', settings: ui.rules });
+    if (ui.error) pointAtError(root.querySelector('form[data-form="settings"]'));
+    else closeSheet();
   },
 };
+
+let pressed = null;
+document.addEventListener('pointerdown', (e) => { pressed = e.target; }, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.target.name !== 'player') return;
+  const inputs = [...root.querySelectorAll('input[name="player"]')];
+  const next = inputs[inputs.indexOf(e.target) + 1];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+});
 
 document.addEventListener('click', (e) => {
   Sound.wake();
   stayAwake();
+  if (e.target.id === 'sheet' && pressed === e.target) { closeSheet(); return; }
   const target = e.target.closest('[data-do]');
   if (target && !target.disabled) handlers[target.dataset.do](target.dataset.arg);
 });
@@ -440,7 +569,7 @@ document.addEventListener('submit', (e) => {
   if (form.id === 'setup') {
     syncDraft();
     commit({ type: 'start', names: state.draft.names, settings: state.draft.settings });
-    if (ui.error) [...root.querySelectorAll('input[name="player"]')].find((el) => /name|players/i.test(ui.error) && !el.value.trim())?.focus();
+    if (ui.error) pointAtError(root.querySelector('#setup'));
     return;
   }
   forms[form.dataset.form](form, new FormData(form));
@@ -467,20 +596,18 @@ document.addEventListener('visibilitychange', stayAwake);
   if (type === 'pointerdown' && e.target.closest && e.target.closest('.room')) world.skip();
 }, { passive: true }));
 
-window.addEventListener('resize', () => {
-  if (!world) return;
-  world.resize(innerWidth, innerHeight, density);
-  frameWorld();
-});
+window.addEventListener('resize', () => { resized = true; });
 
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => { if (world) world.calm = e.matches; });
+
+document.addEventListener('cancel', (e) => { if (e.target.id === 'must') e.preventDefault(); }, true);
 
 document.addEventListener('close', (e) => {
   if (e.target.id === 'sheet' && e.target.isConnected) closeSheet();
 }, true);
 
 window.addEventListener('storage', (e) => {
-  if (e.key !== KEY || !e.newValue) return;
+  if (online || e.key !== KEY || !e.newValue) return;
   try {
     const incoming = JSON.parse(e.newValue);
     if (Engine.isValid(incoming)) {
@@ -500,4 +627,5 @@ window.addEventListener('unhandledrejection', () => {
 openWorld();
 render();
 requestAnimationFrame(drawFrame);
+if (online) Online.open();
 document.fonts?.ready.then(frameWorld);

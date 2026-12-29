@@ -6,7 +6,7 @@ const View = require('./view.js');
 const { dispatch, fresh, undo, options, settle, audit } = Engine;
 const ui = { sheet: null, error: '', selected: [] };
 const play = (s, ...actions) => actions.reduce((acc, a) => dispatch(acc, typeof a === 'string' ? { type: a } : a), s);
-const open = (names, settings = {}) => play(fresh(), { type: 'start', names, settings: { ...Engine.DEFAULTS, ...settings } });
+const open = (names, settings = {}) => play(fresh(), { type: 'start', names, settings: { ...Engine.DEFAULTS, style: 'double', maxBlinds: 0, ...settings } });
 const chips = (s) => Object.fromEntries(s.players.map((p) => [p.name, p.chips]));
 const see = (s, id) => dispatch(s, { type: 'see', id });
 
@@ -217,7 +217,7 @@ function setupRejectsBadInput() {
   assert.throws(() => open(['A', 'a']), /already at the table/);
   assert.throws(() => open(['A', 'B'], { boot: 0 }), /Boot/);
   assert.throws(() => open(['A', 'B'], { boot: '1.5' }), /Boot/);
-  assert.throws(() => open(['A', 'B'], { stack: 5 }), /Starting chips/);
+  assert.throws(() => open(['A', 'B'], { stack: 5 }), /Chips per player/);
   assert.equal(View.render(open(['<b>x</b>', 'B']), ui).includes('<b>x</b>'), false, 'names are escaped');
 }
 
@@ -293,7 +293,8 @@ function fuzzThousandsOfMoves() {
         assert.ok(!seat.folded && !seat.allIn, 'turn must be on someone who can act');
       }
       const html = View.render(s, { sheet: pick(['ledger', 'players', 'rules', null]), error: '', selected: [] });
-      assert.ok(!/undefined|NaN|Infinity/.test(html), `render leaked a bad value in ${s.phase}: ${html.match(/.{40}(undefined|NaN|Infinity).{40}/)}`);
+      const bad = html.search(/undefined|NaN|Infinity/);
+      assert.ok(bad < 0, `render leaked a bad value in ${s.phase}: ${html.slice(bad - 40, bad + 40)}`);
     }
   }
   console.log(`  fuzz: ${moves} moves over ${rounds} rounds`);
@@ -323,7 +324,22 @@ function savedGameSurvivesReload() {
   assert.equal(Engine.isValid(tampered), false);
 }
 
-const tests = [doublingMatchesTheTable, classicHoldsStakeUntilRaised, lastPlayerTakesPotAndDealerRotates, showAndTieSplit, sideshowFlow, allInIsMatchedByPlayersWhoStay, lastOpponentMustMatchAllInBeforeShow, borrowAndAddChips, sideshowMustBeAcceptedWhenEnabled, bootAllInAndShortStacksSitOut, limitsAreEnforced, undoRestoresEverything, settleBalances, setupRejectsBadInput, everyMoveDrawsARing, savedGameSurvivesReload, fuzzThousandsOfMoves];
+function rulesStayReadableDuringARound() {
+  const lobby = open(['A', 'B', 'C']);
+  const sheet = { ...ui, sheet: 'rules' };
+  assert.ok(View.render(lobby, sheet).includes('data-form="settings"'));
+  const html = View.render(play(lobby, 'startRound'), sheet);
+  assert.ok(html.includes('Hands, highest first'));
+  assert.equal(html.includes('data-form="settings"'), false, 'rules cannot change mid-round');
+}
+
+function ruleErrorsUseTheFieldNames() {
+  const start = (settings) => () => open(['A', 'B'], settings);
+  assert.throws(start({ stack: 5 }), /^Error: Chips per player/);
+  assert.throws(start({ maxBlinds: -1 }), /^Error: Blind turns/);
+}
+
+const tests = [doublingMatchesTheTable, classicHoldsStakeUntilRaised, lastPlayerTakesPotAndDealerRotates, showAndTieSplit, sideshowFlow, allInIsMatchedByPlayersWhoStay, lastOpponentMustMatchAllInBeforeShow, borrowAndAddChips, sideshowMustBeAcceptedWhenEnabled, bootAllInAndShortStacksSitOut, limitsAreEnforced, undoRestoresEverything, settleBalances, setupRejectsBadInput, everyMoveDrawsARing, savedGameSurvivesReload, rulesStayReadableDuringARound, ruleErrorsUseTheFieldNames, fuzzThousandsOfMoves];
 let failed = 0;
 tests.forEach((t) => {
   try {
