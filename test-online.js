@@ -327,6 +327,9 @@ async function realConnections() {
     assert.match((await thief.next('error')).message, /not found/);
     thief.ws.send('{{{');
     await thief.next('error');
+    const pong = new Promise((ok) => { thief.ws.onmessage = (e) => ok(e.data); });
+    thief.ws.send('ping');
+    assert.equal(await pong, 'pong', 'phones can check that the line is alive');
     const status = async (p) => (await fetch(`http://localhost:${port}${p}`)).status;
     assert.deepEqual(await Promise.all(['/', '/view.js', '/room.js', '/server.js', '/.git/config', '/assets/..%2froom.js', '/assets/'].map(status)), [200, 200, 404, 404, 404, 404, 404]);
     const evil = new WebSocket(`ws://localhost:${port}/live`, { headers: { origin: 'http://evil.test' } });
@@ -351,7 +354,21 @@ async function filesAreSmallAndCached() {
   } finally { server.closeAllConnections(); server.close(); }
 }
 
-const tests = [filesAreSmallAndCached, handsRankInOrder, allHandsAppearAtTheRightRate, cardsStayPrivate, sideShowIsOnlyForTheTwoPlayers, showRevealsAndPays, lastPlayerWinsWithoutShowing, slowPlayersPack, lateAndAwayPlayers, brokePlayerCanComeBack, moneyIsYourOwn, turnsLastTwoMinutes, everyoneReadsTheRulesFirst, slowReadersAreReadyAfterAMinute, awayPlayersDoNotHoldUpTheStart, startIsCalledOffWhenEveryoneLeaves, hostCanChangeTheGameWhilePeopleRead, awayPlayersGetTwentySeconds, fuzzRooms, realConnections];
+function wakesUpWhenSomethingIsDue() {
+  const room = Room.create({ id: 'WAKE22', token: 'A', name: 'A', settings: RULES });
+  Room.join(room, { token: 'B', name: 'B' });
+  assert.equal(Room.wakeAt(room), null, 'nothing to wait for in the lobby');
+  const ctx = (tokens, now) => ({ online: new Set(tokens), now });
+  Room.act(room, 'A', { type: 'deal' }, ctx(['A', 'B'], 1000));
+  assert.equal(Room.wakeAt(room), 61000, 'the reading minute');
+  ['A', 'B'].forEach((t) => { if (room.ready) Room.act(room, t, { type: 'ready' }, ctx(['A', 'B'], 2000)); });
+  assert.equal(Room.wakeAt(room), 122000, 'a two-minute turn');
+  const turn = room.members.find((m) => m.id === room.state.round.turn).token;
+  Room.tick(room, 5000, new Set(['A', 'B'].filter((t) => t !== turn)));
+  assert.equal(Room.wakeAt(room), 25000, 'an away player gets 20 seconds');
+}
+
+const tests = [wakesUpWhenSomethingIsDue, filesAreSmallAndCached, handsRankInOrder, allHandsAppearAtTheRightRate, cardsStayPrivate, sideShowIsOnlyForTheTwoPlayers, showRevealsAndPays, lastPlayerWinsWithoutShowing, slowPlayersPack, lateAndAwayPlayers, brokePlayerCanComeBack, moneyIsYourOwn, turnsLastTwoMinutes, everyoneReadsTheRulesFirst, slowReadersAreReadyAfterAMinute, awayPlayersDoNotHoldUpTheStart, startIsCalledOffWhenEveryoneLeaves, hostCanChangeTheGameWhilePeopleRead, awayPlayersGetTwentySeconds, fuzzRooms, realConnections];
 (async () => {
   let failed = 0;
   for (const t of tests) {

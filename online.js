@@ -9,6 +9,7 @@ const Online = (() => {
   let deadline = 0;
   let copied = 0;
   let big = null;
+  let unanswered = false;
 
   const store = (area, key, value) => {
     try {
@@ -26,8 +27,9 @@ const Online = (() => {
     const mine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live`);
     socket = mine;
     busy = true;
+    unanswered = false;
     mine.onopen = () => { history = []; mine.send(JSON.stringify(first)); };
-    mine.onmessage = (e) => { if (socket === mine) receive(JSON.parse(e.data)); };
+    mine.onmessage = (e) => { if (socket !== mine) return; unanswered = false; if (e.data !== 'pong') receive(JSON.parse(e.data)); };
     mine.onclose = () => { if (socket === mine) lost(); };
   }
 
@@ -43,6 +45,14 @@ const Online = (() => {
     state.online.status = 'lost';
     render();
     setTimeout(comeBack, Math.min(8000, 500 * 2 ** retry++));
+  }
+
+  // A phone that slept can hold a dead line that still looks open.
+  function checkLine() {
+    if (!socket || socket.readyState !== 1) return;
+    if (unanswered) { const dead = socket; lost(); dead.close(); return; }
+    unanswered = true;
+    socket.send('ping');
   }
 
   function comeBack() { connect({ type: 'rejoin', room: seat.room, token: seat.token }); }
@@ -266,6 +276,13 @@ const Online = (() => {
       copied = setTimeout(() => { ui.copied = false; render(); }, 2000);
     };
     setInterval(count, 500);
+    setInterval(checkLine, 20000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      unanswered = false;
+      checkLine();
+      setTimeout(() => { if (unanswered) checkLine(); }, 4000);
+    });
   }
 
   return { blank, open, act, keepTyped };

@@ -290,6 +290,8 @@ function awayTooLong(room, now, online) {
   return now - room.gone >= AWAY_MS;
 }
 
+const wakeAt = (room) => (room.due ? Math.min(room.due.at, room.gone ? room.gone + AWAY_MS : Infinity) : null);
+
 function tick(room, now, online) {
   if (!room.due) return false;
   if (room.ready) {
@@ -434,4 +436,4 @@ function viewFor(room, token, { online, now }) {
   };
 }
 
-module.exports = { create, join, act, tick, viewFor, TURN_MS, READY_MS };
+module.exports = { wakeAt, create, join, act, tick, viewFor, TURN_MS, READY_MS };

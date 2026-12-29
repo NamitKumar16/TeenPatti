@@ -1,0 +1,12 @@
+{
+  "name": "teen-patti",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-28",
+  // Only these files are public. The server's own code is not among them.
+  "build": {
+    "command": "rm -rf dist && mkdir dist && cp -R _headers index.html online.html styles.css engine.js sfx-data.js audio.js rangoli.js view.js online.js cards.js games.js shaders.js world.js app.js assets vendor dist"
+  },
+  "assets": { "directory": "dist", "binding": "ASSETS", "html_handling": "none" },
+  "durable_objects": { "bindings": [{ "name": "TABLES", "class_name": "Tables" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tables"] }]
+}

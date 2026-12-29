@@ -12,13 +12,13 @@ The 3D scene needs WebGL 2. Without it, or on a device too slow to run it, the a
 
 That is the real-card table, on one shared device.
 
-## Play online (this computer only for now)
+## Play online on this computer
 
 ```sh
 node server.js
 ```
 
-It prints a private host link. Open it to create a room, then share the room ID. Only someone with the host link can create rooms. The server answers only to this computer, so friends can't join from elsewhere yet, and rooms are lost when it stops.
+It prints a private host link. Open it to create a room, then share the room ID. Only someone with the host link can create rooms. This local server answers only to this computer, and rooms are lost when it stops. For friends elsewhere, put it on Cloudflare.
 
 To try it alone, open the player link in a second browser or a private window for each extra player.
 
@@ -31,6 +31,17 @@ To try it alone, open the player link in a second browser or a private window fo
 - After a side show or a show, everyone allowed to see the cards gets up to 15 seconds and a sentence on why that hand won.
 - A player who runs out of chips can add more, or someone can lend them some, and play goes on in the same room.
 - Friends can join at any time with the same room ID, and get cards from the next round.
+
+## Put it on Cloudflare
+
+The free plan is enough. A static host such as Vercel or GitHub Pages can only run the real-card table, because online play needs the server.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create application**, then **GitHub**, and pick this repository.
+2. Name it `teen-patti`, the same as in `wrangler.jsonc`. Leave the build command empty and the deploy command as `npx wrangler deploy`. Choose **Save and Deploy**.
+3. Open the Worker's **Settings**, then **Variables and Secrets**. Add a **Secret** named `HOST_KEY` with a long random value of letters and numbers, and deploy. Until this is set, nobody can create a room.
+4. Your private host link is the site address followed by `/#host=` and that value. Friends use the plain address and a room ID.
+
+Every change on GitHub's main branch deploys again by itself. Rooms are kept through restarts, and a room nobody has used for 30 days is deleted the next time the server starts up.
 
 The agreed rules, and the games still to be added, are in `docs/online-rules.md`.
 
@@ -96,7 +107,9 @@ Games are stored in the browser's `localStorage`, so a game stays in the browser
 | `cards.js` | Shuffling and hand ranking |
 | `games.js` | The variations: cards dealt, jokers, and who wins |
 | `room.js` | One online room: who may do what, turn timer, and who sees which cards |
+| `lobby.js` | Who is connected to which room, shared by both servers |
 | `server.js` | Local server for the online game |
+| `worker.js`, `wrangler.jsonc`, `_headers` | The same online game on Cloudflare, its settings and page headers |
 | `test-online.js`, `test-games.js` | Online and variation tests, including checks that no hidden card reaches another player |
 | `assets/` | Textures, card back and font |
 
