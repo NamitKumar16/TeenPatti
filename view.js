@@ -11,6 +11,7 @@ const View = (() => {
     soundOn: '<path d="M3 7v4h3l4 3V4L6 7z"/><path d="M12.500 6.500a3.500 3.500 0 0 1 0 5M14.500 4.500a6.500 6.500 0 0 1 0 9"/>',
     soundOff: '<path d="M3 7v4h3l4 3V4L6 7z"/><path d="m13 7 3.500 4M16.500 7 13 11"/>',
     talk: '<path d="M3 4h12v8H9l-3.500 3v-3H3z"/><path d="M6.500 8h.01M9 8h.01M11.500 8h.01"/>',
+    games: '<rect x="2.500" y="4.500" width="7" height="10" rx="1.500"/><path d="M7 2.800h7a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500h-2"/>',
     rules: '<path d="M3 5h7M13 5h2M3 13h2M8 13h7"/><circle cx="11.500" cy="5" r="1.500"/><circle cx="6.500" cy="13" r="1.500"/>',
   };
   const MODES = [
@@ -138,14 +139,15 @@ const View = (() => {
       </main>`;
   }
 
-  function seat(s, p, i, n) {
+  function seat(s, p, i, n, ui) {
     const r = s.round;
     const st = r ? r.seats.find((x) => x.id === p.id) : null;
     const angle = (90 + (i * 360) / n) * (Math.PI / 180);
     const at = (radius, fn) => (50 + fn(angle) * radius).toFixed(2);
     const khush = r && s.online ? s.online.khush : null;
-    const isTurn = r && !r.showdown && !r.pending && r.turn === p.id && !(khush && khush.open);
-    const inPending = r && r.pending && (r.pending.from === p.id || r.pending.to === p.id);
+    const picking = r && s.online ? s.online.picking : null;
+    const isTurn = r && !r.showdown && !r.pending && r.turn === p.id && !(khush && khush.open) && !picking;
+    const inPending = r && ((r.pending && (r.pending.from === p.id || r.pending.to === p.id)) || (picking && picking.need.includes(p.id) && !picking.done.includes(p.id)));
     const wonLast = !r && s.last && s.last.winners.includes(p.id);
     const streak = s.online && s.online.streak;
 
@@ -165,11 +167,16 @@ const View = (() => {
     if (s.online && s.online.away.includes(p.id) && kind !== 'packed') status = 'Away';
     const shown = s.online && s.online.hands[p.id];
 
+    if (s.online && s.online.flips.includes(p.id)) status += p.sitting ? ', sits out next' : ', back next round';
+    const said = (!r || (st && !isTurn)) && ui.said && ui.said[p.id];
+    const match = st && s.online ? s.online.match : null;
+
     const canSee = !s.online && st && !st.folded && st.status === 'blind' && s.phase === 'betting' && !isTurn;
-    const classes = ['seat', isTurn ? 'is-turn' : '', inPending ? 'is-pending' : '', kind === 'packed' || kind === 'out' ? 'is-out' : '', wonLast ? 'is-winner' : '', khush && khush.lost === p.id ? 'is-loser' : ''].join(' ');
+    const classes = ['seat', isTurn ? 'is-turn' : '', inPending ? 'is-pending' : '', kind === 'packed' || kind === 'out' ? 'is-out' : '', wonLast ? 'is-winner' : '', khush && khush.lost === p.id ? 'is-loser' : '', Math.sin(angle) < -0.8 ? 'is-top' : ''].join(' ');
     return `
       <li class="${classes}" data-seat="${p.id}" style="--x:${at(50, Math.cos)}%;--y:${at(50, Math.sin)}%;--sx:${at(30, Math.cos)}%;--sy:${at(29, Math.sin)}%">
         <div class="plaque">
+          ${said ? `<span class="said said-${said.mood}${said.fresh ? ' is-new' : ''}" style="--powder:${Rangoli.colorOf(p.id)}">${mood(said.mood)}${said.tag}</span>` : ''}
           <div class="plaque-top">
             <span class="avatar" style="--powder:${Rangoli.colorOf(p.id)}" aria-hidden="true">${esc([...p.name][0].toUpperCase())}</span>
             <span class="seat-name" dir="auto" title="${esc(p.name)}">${esc(p.name)}${s.online && s.online.me === p.id ? ' (you)' : ''}</span>
@@ -181,7 +188,9 @@ const View = (() => {
             ${st ? `<span class="seat-bet" aria-hidden="true">${inr(st.paid)} in</span>` : ''}
             ${canSee ? `<button type="button" class="btn-quiet" data-do="see" data-arg="${p.id}" aria-label="Saw cards: ${esc(p.name)}">Saw cards</button>` : ''}
           </div>
-          ${shown ? `<div class="seat-hand">${faces(shown.cards, false, shown.wild)}<span class="hand-name">${esc(shown.name)}</span></div>` : ''}
+          ${match ? `<div class="littles" role="img" aria-label="${match.won[p.id] ? `Won ${[...match.won[p.id]].map(rankName).join(' and ')} Little` : 'No Littles won yet'}">${[...'JQK'].map((x) => `<i${match.won[p.id].includes(x) ? ' class="is-won"' : ''}>${x}</i>`).join('')}</div>` : ''}
+          ${s.online && s.online.me !== null && s.online.me !== p.id ? `<button type="button" class="aim" data-do="aim" data-arg="${p.id}" aria-label="Throw something at ${esc(p.name)}"></button>` : ''}
+          ${shown ? `<div class="seat-hand">${faces(shown.cards, false, shown.wild)}${shown.name ? `<span class="hand-name">${esc(shown.name)}</span>` : ''}</div>` : ''}
         </div>
         ${st ? `<div class="spot">${cards(st.folded ? 'packed' : st.status)}<span class="bet">${chipStack(st.paid, 'bet-chips', 3, 5)}<span class="bet-amount">${inr(st.paid)}<span class="sr-only"> bet this round</span></span></span></div>` : ''}
       </li>`;
@@ -190,13 +199,14 @@ const View = (() => {
   function middleCards({ id, open }) {
     if (!open.length) return '';
     const closed = Games.get(id).burst ? '<span class="face is-back" role="img" aria-label="Closed card"></span>'.repeat(3 - open.length) : '';
-    const lines = id === 'waterfall' && open.length > 3 ? [0, 1, 2].map((n) => open.filter((_, i) => i % 3 === n)) : [open];
+    if (id === 'signal') return `<div class="middle-cards is-long is-lines">${Games.linesOf(open).map((x) => `<span class="line ${Games.isGreen(x) ? 'is-go' : 'is-stop'}"><i class="lamp" role="img" aria-label="${Games.isGreen(x) ? 'Green light, these are jokers' : 'Red light, no jokers'}"></i>${faces(x)}</span>`).join('')}</div>`;
+    const lines = id === 'waterfall' && open.length > 3 ? Games.linesOf(open) : [open];
     return `<div class="middle-cards${lines.length > 1 ? ' is-long is-lines' : open.length > 5 ? ' is-long' : open.length > 3 ? ' is-row' : ''}">${lines.map((x) => faces(x)).join('')}${closed}</div>`;
   }
 
   function gameLine(game) {
     const g = Games.get(game.id);
-    return `<div class="game-line"><button type="button" class="game-name" data-do="sheet" data-arg="how" aria-label="How to play ${g.name}"><b>${g.name}</b><span class="ask" aria-hidden="true">?</span></button>${game.parity === undefined ? '' : `<p>${game.parity ? 'Odd' : 'Even'} cards are jokers</p>`}${middleCards(game)}</div>`;
+    return `<div class="game-line"><button type="button" class="game-name" data-do="sheet" data-arg="how" aria-label="How to play ${g.name}"><b>${g.name}</b><span class="ask" aria-hidden="true">?</span></button>${game.parity === undefined ? '' : `<p>${game.parity ? 'Odd' : 'Even'} cards are jokers</p>`}${game.colour ? `<p>${game.colour === 'red' ? 'Red' : 'Black'} cards are jokers</p>` : ''}${game.little ? `<p>${rankName(game.little)} Little: ${rankName(game.little)}s and your lowest card</p>` : ''}${game.id === 'mine' && game.open.length ? '<p>Your joker</p>' : ''}${middleCards(game)}</div>`;
   }
 
   function center(s) {
@@ -248,10 +258,10 @@ const View = (() => {
     const money = (label, amount) => `${label} <b class="btn-amount">${inr(amount)}</b>`;
     const note = o.shortBy ? `Short by ${inr(o.shortBy)}. Go all-in${s.online ? '' : ', borrow'} or add chips.`
       : o.matching ? 'Everyone else is all-in. Match it to see the cards, or pack.'
-        : o.mustSee ? 'Blind limit reached. See your cards or pack.' : cobra ? 'You see every card except your own. Cards open after everyone bets twice.' : o.status === 'blind' ? 'Playing blind' : s.online ? 'You have seen your cards' : 'Has seen their cards';
+        : o.mustSee ? 'Blind limit reached. See your cards or pack.' : cobra ? 'You see every card except your own. Cards open after everyone bets twice.' : s.online && s.online.hand && s.online.hand.hidden ? 'You see only one of your cards' : o.status === 'blind' ? 'Playing blind' : s.online ? 'You have seen your cards' : 'Has seen their cards';
     if (s.online && s.online.mustPack) {
       return `
-        <div class="panel-lead"><strong>${s.online.game.id === 'pairs' ? 'No pair' : esc(s.online.hand.name)}</strong> ${clock()} <span class="hint">${s.online.game.id === 'pairs' ? 'In this game you need a pair to play, so you must pack.' : 'You went over 21, so you must pack.'}</span></div>
+        <div class="panel-lead"><strong>${s.online.game.id === 'pairs' ? 'No pair' : esc(s.online.hand.name)}</strong> ${clock()} <span class="hint">${s.online.game.id === 'pairs' ? 'In this game you need a pair to play, so you must pack.' : s.online.game.id === 'bust' ? 'You hold the bust card, so you must pack.' : 'You went over 21, so you must pack.'}</span></div>
         <div class="panel-actions">${btn('Pack', 'fold', { cls: 'pack' })}</div>`;
     }
     return `
@@ -317,6 +327,7 @@ const View = (() => {
           ${s.online ? `<button type="button" class="btn-bar" data-do="talk" aria-expanded="${!!ui.talk}" aria-label="Say something">${icon('talk')}<span>Say</span></button>` : ''}
           <button type="button" class="btn-bar" data-do="toggleSound" aria-pressed="${ui.sound !== false}" aria-label="Sound">${icon(ui.sound === false ? 'soundOff' : 'soundOn')}<span>Sound</span></button>
           <button type="button" class="btn-bar" data-do="sheet" data-arg="players" aria-label="Players">${icon('people')}<span>Players</span></button>
+          <button type="button" class="btn-bar" data-do="sheet" data-arg="list" aria-label="Games">${icon('games')}<span>Games</span></button>
           <button type="button" class="btn-bar" data-do="sheet" data-arg="rules" aria-label="Rules">${icon('rules')}<span>Rules</span></button>
           <button type="button" class="btn-bar" data-do="sheet" data-arg="ledger" aria-label="Ledger">${icon('ledger')}<span>Ledger</span></button>
         </nav>
@@ -420,9 +431,7 @@ const View = (() => {
         ${rulesFields(ui.rules || s.settings, s.online)}
         <button type="submit" class="btn primary">Save for the next round</button>
       </form>`}
-      ${s.online ? `<h3>Games</h3>
-      <ul class="rule-notes games">${Games.list.map((g) => `<li><strong>${g.name}</strong> ${g.brief}${g.max < 10 ? `. Up to ${g.max} players` : ''}${g.noBlind ? '. No blind play' : ''}</li>`).join('')}</ul>
-      <p class="hint">If two hands are the same, the one made without a joker wins.</p>` : ''}
+      ${s.online ? `<p class="hint">If two hands are the same, the one made without a joker wins.</p>` : ''}
       <h3>Hands, highest first</h3>
       <ol class="hands">
         <li><strong>Trail</strong> three of a kind</li>
@@ -444,11 +453,12 @@ const View = (() => {
       </ul>`);
   }
 
-  const SUITS = { S: ['♠', 'spades'], H: ['♥', 'hearts'], D: ['♦', 'diamonds'], C: ['♣', 'clubs'] };
+  const SUITS = { S: ['♠', 'spades'], H: ['♥', 'hearts'], D: ['♦', 'diamonds'], C: ['♣', 'clubs'], X: ['', 'any suit'] };
   const RANKS = { T: '10', J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' };
-  function faces(cards, fresh, wild = []) {
+  const rankName = (r) => RANKS[r] || r;
+  function faces(cards, fresh, wild = [], hidden = 0, used = cards) {
     return `<span class="faces${fresh ? ' is-fresh' : ''}${cards.length > 4 ? ' is-many' : ''}">${cards.map(([r, suit]) => `
-      <span class="face${'HD'.includes(suit) ? ' is-red' : ''}${wild.includes(r + suit) ? ' is-joker' : ''}" role="img" aria-label="${RANKS[r] || r} of ${SUITS[suit][1]}${wild.includes(r + suit) ? ', used as a joker' : ''}"><b>${r === 'T' ? '10' : r}</b><i>${SUITS[suit][0]}</i></span>`).join('')}</span>`;
+      <span class="face${'HD'.includes(suit) ? ' is-red' : ''}${wild.includes(r + suit) ? ' is-joker' : ''}${used.includes(r + suit) ? '' : ' is-spare'}" role="img" aria-label="${RANKS[r] || r} of ${SUITS[suit][1]}${wild.includes(r + suit) ? ', used as a joker' : used.includes(r + suit) ? '' : ', not used'}"><b>${r === 'T' ? '10' : r}</b><i>${SUITS[suit][0]}</i></span>`).join('')}${'<span class="face is-back"></span>'.repeat(hidden)}</span>`;
   }
   const ago = (cards, extra = '') => `<span class="fan${extra}" aria-hidden="true">${cards.map((x) => (x === '?' ? '<span class="face is-back"></span>' : `<span class="face${'HD'.includes(x[1]) ? ' is-red' : ''}"><b>${x[0] === 'T' ? '10' : x[0]}</b><i>${SUITS[x[1]][0]}</i></span>`)).join('')}</span>`;
   const fan = (g) => ago(g.art.split(' '));
@@ -488,11 +498,12 @@ const View = (() => {
       const seen = result.seen.includes(me);
       const mayClose = result.need.includes(me);
       const verdict = sideshow ? (result.loser === me ? 'You pack' : `${name(s, result.loser)} packs`)
+        : result.little && !result.takes ? `${result.winners.map((id) => (id === me ? 'You' : name(s, id))).join(' and ')} ${result.winners.length > 1 || result.winners[0] === me ? 'win' : 'wins'} ${rankName(result.little)} Little. The pot stays`
         : `${result.winners.map((id) => (id === me ? 'You' : name(s, id))).join(' and ')} ${result.winners.length > 1 ? 'share' : result.winners[0] === me ? 'win' : 'wins'} ${inr(result.amount)}`;
       const hands = result.ids.map((id) => `
-        <li class="versus-hand ${won(id) ? 'is-best' : 'is-beaten'}"><strong>${id === me ? 'You' : name(s, id)}</strong>${faces(result.hands[id].cards, ui.freshResult, result.hands[id].wild)}<span class="hand-name">${esc(result.hands[id].name)}</span></li>`).join('');
-      return frame(`${result.kind}-${s.round.n}-${result.ids.join('-')}-${result.amount || ''}`, `is-result${ui.freshResult ? ' is-fresh-result' : ''}`, sideshow ? 'Side show' : 'Show', `
-        ${game.open.length ? `<div class="versus-open"><p class="hint">${Games.get(game.id).name}</p>${middleCards(game)}</div>` : `<p class="hint">${Games.get(game.id).name}${sideshow ? '. Only you two can see this.' : ''}</p>`}
+        <li class="versus-hand ${won(id) ? 'is-best' : 'is-beaten'}"><strong>${id === me ? 'You' : name(s, id)}</strong>${faces(result.hands[id].cards, ui.freshResult, result.hands[id].wild, 0, result.hands[id].used)}<span class="hand-name">${esc(result.hands[id].name)}</span>${result.hands[id].joker ? `<span class="hint">Joker: ${rankName(result.hands[id].joker)}</span>` : ''}</li>`).join('');
+      return frame(`${result.kind}-${s.round.n}-${result.ids.join('-')}-${result.amount || ''}-${s.online.match ? s.online.match.n : ''}`, `is-result${ui.freshResult ? ' is-fresh-result' : ''}`, sideshow ? 'Side show' : 'Show', `
+        ${game.open.length && game.id !== 'mine' ? `<div class="versus-open"><p class="hint">${Games.get(game.id).name}</p>${middleCards(game)}</div>` : `<p class="hint">${Games.get(game.id).name}${sideshow ? '. Only you two can see this.' : ''}</p>`}
         <ul class="versus">${hands}</ul>
         <div class="verdict" role="status"><p class="verdict-lead">${verdict}</p><p>${esc(result.why)}</p></div>`, `
         <div class="must-actions"><p class="hint">Moves on in ${clock()}</p>${mayClose ? btn(seen ? 'Waiting for the others' : 'Got it', 'ok', { cls: 'primary', focus: true, disabled: seen }) : ''}</div>`);
@@ -500,12 +511,22 @@ const View = (() => {
     return '';
   }
 
+  const gameGrids = (cls, item) => Games.groups.map((group) => `<h3>${group}</h3><ul class="game-grid${cls}">${Games.list.filter((g) => g.group === group).map((g) => `
+        <li>${item(g)}</li>`).join('')}</ul>`).join('');
+  const tile = (g) => `${fan(g)}<span class="tile-text"><strong>${g.name}</strong><span>${g.brief}</span><span class="hint">${facts(g)}</span></span>`;
+
   function gamesSheet(s) {
     const now = s.online.game.next;
     return sheetFrame('Pick a game', `
       <button type="button" class="surprise" data-do="surprise">${ago(['?', '?', '?'])}<span><strong>Surprise us</strong><span class="hint">Picks any game at random</span></span></button>
-      ${Games.groups.map((group) => `<h3>${group}</h3><ul class="game-grid">${Games.list.filter((g) => g.group === group).map((g) => `
-        <li><button type="button" class="game-tile" data-do="pickGame" data-arg="${g.id}" aria-pressed="${g.id === now}">${fan(g)}<span class="tile-text"><strong>${g.name}</strong><span>${g.brief}</span><span class="hint">${facts(g)}</span></span></button></li>`).join('')}</ul>`).join('')}`);
+      ${gameGrids('', (g) => `<button type="button" class="game-tile" data-do="pickGame" data-arg="${g.id}" aria-pressed="${g.id === now}">${tile(g)}</button>`)}`);
+  }
+
+  function listSheet(s, ui) {
+    const open = ui.look || [];
+    return sheetFrame('Games', `
+      <p class="hint sheet-note">${Games.list.length} games. Tap one to see how it is played.${s.online && !s.online.isHost ? ` ${esc(s.online.host)} picks the next one, so call out your favourite.` : ''}</p>
+      ${gameGrids(' is-list', (g) => `<button type="button" class="game-tile" data-do="look" data-arg="${g.id}" aria-expanded="${open.includes(g.id)}">${tile(g)}</button>${open.includes(g.id) ? `<div class="game-rules">${howTo(s, g)}</div>` : ''}`)}`);
   }
 
   function howSheet(s) {
@@ -513,8 +534,150 @@ const View = (() => {
     return sheetFrame(g.name, `<div class="must-art">${fan(g)}<p>${g.brief}</p></div>${howTo(s, g)}<p class="hint">If two hands are the same, the one made with fewer jokers wins.</p>`);
   }
 
+  const FACES = {
+    khush: '<g class="f-ink"><path d="M34 55q9-13 18 0M68 55q9-13 18 0"/></g><path class="f-mouth" d="M34 70h52q-3 27-26 27T34 70z"/><path fill="#FF7A70" d="M46 91q14-12 28 0-6 6-14 6t-14-6z"/><g class="f-spark"><path d="m14 22 4-10 4 10 10 4-10 4-4 10-4-10-10-4z"/><path d="m100 14 3-8 3 8 8 3-8 3-3 8-3-8-8-3z"/></g>',
+    na: '<g class="f-ink"><path d="m30 42 22 9M90 42l-22 9"/><path d="M38 84q8-10 15-2t15 0 15 2"/></g><circle cx="44" cy="61" r="5.500"/><circle cx="76" cy="61" r="5.500"/><g class="f-steam"><path d="M6 44q-8-10 2-16-3-10 8-10"/><path d="M114 44q8-10-2-16 3-10-8-10"/></g>',
+    cry: '<g class="f-ink"><path d="m32 48 18-7M88 48l-18-7M33 57q8 8 16 0M71 57q8 8 16 0"/></g><path class="f-mouth" d="M42 92q18-26 36 0-18-7-36 0z"/><g class="f-tears"><path d="M40 66q-8 12 0 15 8-3 0-15z"/><path d="M80 66q-8 12 0 15 8-3 0-15z"/></g>',
+    king: '<g class="f-ink"><path d="M34 60q9-11 18 0M68 60q9-11 18 0"/></g><path class="f-mouth" d="M36 73h48q-3 23-24 23T36 73z"/><path class="f-crown" d="M26 30 20 0l20 14L60-6l20 20L100 0l-6 30q-34-10-68 0z"/>',
+    shock: '<g class="f-ink"><path d="M32 34q9-9 18-3M88 34q-9-9-18-3"/></g><g class="f-pop"><circle cx="43" cy="55" r="13" fill="#FFF"/><circle cx="77" cy="55" r="13" fill="#FFF"/><circle cx="43" cy="55" r="5"/><circle cx="77" cy="55" r="5"/></g><ellipse class="f-mouth" cx="60" cy="90" rx="10" ry="14"/>',
+    rich: '<g class="f-rupee"><text x="42" y="68">₹</text><text x="78" y="68">₹</text></g><path class="f-mouth" d="M34 78h52q-6 20-26 20T34 78z"/><path fill="#FFF" d="M37 78h46l-2 7H39z"/>',
+    shifty: '<circle cx="43" cy="56" r="13" fill="#FFF"/><circle cx="77" cy="56" r="13" fill="#FFF"/><g class="f-look"><circle cx="43" cy="58" r="6"/><circle cx="77" cy="58" r="6"/></g><g class="f-ink"><path d="M28 48h30M62 48h30M46 86q18 6 30-6"/></g>',
+    sweat: '<g class="f-ink"><path d="m30 38 20 6M90 38l-20 6"/></g><circle cx="43" cy="57" r="6"/><circle cx="77" cy="57" r="6"/><rect class="f-mouth" x="36" y="76" width="48" height="17" rx="6"/><path stroke="#FFF" stroke-width="3" d="M40 84.500h40M50 78v13M60 78v13M70 78v13"/><g class="f-tears"><path d="M98 26q-9 14 0 17 9-3 0-17z"/></g>',
+    hurt: '<g class="f-ink"><path d="m36 48 14 14M50 48 36 62M70 56h16M38 88q22-16 44 0"/></g><path class="f-mouth" d="M62 82h15v11q-7 9-15 0z" style="fill:#FF7A70"/><path fill="#F7EFDF" d="m66 14 32 18-5 9-32-18z"/><path stroke="#B9A98A" stroke-width="3" d="m76 24 7 8M84 22l-9 9"/>',
+    green: '<rect x="37" y="10" width="46" height="102" rx="17"/><circle cx="60" cy="32" r="12" fill="#5B2420"/><circle cx="60" cy="57" r="12" fill="#5C4718"/><circle class="f-lamp" cx="60" cy="88" r="17" fill="#3BE28A"/><path fill="none" stroke="#0B3B22" stroke-width="3.5" d="M52 84v2M68 84v2M52 92q8 8 16 0"/>',
+    red: '<rect x="37" y="10" width="46" height="102" rx="17"/><circle class="f-lamp" cx="60" cy="34" r="17" fill="#FF5A4A"/><path fill="none" stroke="#4A0D08" stroke-width="3.5" d="m49 27 8 4M71 27l-8 4M52 45q8-8 16 0"/><circle cx="60" cy="65" r="12" fill="#5C4718"/><circle cx="60" cy="91" r="12" fill="#174A31"/>',
+    cool: '<path d="M24 46h72l-4 17q-3 8-13 8t-14-11h-10q-4 11-14 11t-13-8z"/><path class="f-glint" stroke="#FFF" stroke-width="4" d="m36 60 8-10M78 60l8-10"/><path class="f-ink" d="M44 86q18 12 32-4"/>',
+  };
+  const mood = (kind) => `<svg class="mood mood-${kind}" viewBox="-6 -10 132 134" aria-hidden="true"><circle class="f-head" cx="60" cy="62" r="54"/>${FACES[kind]}</svg>`;
+
+  const QUIPS = {
+    pack: ['Patte hi bekaar the', 'Tata, bye bye', 'Aaj luck nahi hai', 'Bas, ho gaya', 'Mujhse na ho payega', 'Agli baar pakka', 'Yeh patte kisne baante?'],
+    raise: ['Dum hai toh aao', 'Paisa phenk, tamasha dekh', 'Garmi badh gayi', 'Ab aayega mazaa', 'Darr gaye kya?'],
+    allin: ['Aar ya paar', 'Sab kuch daav par', 'Ghar bhi laga doon?'],
+    faceoff: ['Ab hogi takkar', 'Do sher, ek shikaar', 'Mukabla shuru'],
+    little: ['Ek toh aa gaya', 'Lakshmi ji khush hain', 'Baaki bhi aayenge'],
+    hot: ['Paisa hi paisa', 'Lakshmi ji aa gayi', 'Itna paisa!'],
+    keep: ['Mogambo khush hua', 'Yeh patta mera hai', 'Full khush'],
+    swap: ['Yeh patta nahi chahiye', 'Dil nahi maana', 'Lo, aap rakho'],
+    king: ['Badshah nahi hilega', 'Raja mana karta hai'],
+    show: ['Patte dikhao', 'Ab hoga faisla'],
+    side: ['Zara patte dikhao', 'Dekhte hain kiska dum hai'],
+    refuse: ['Abhi nahi, boss', 'Itni jaldi kya hai'],
+    beaten: ['Galat panga le liya', 'Khel ho gaya'],
+    life: ['Ek life gayi', 'Yeh toh dukh gaya'],
+    out: ['Khel khatam', 'Alvida, doston'],
+    burst: ['Phat gaya', 'Dhadaam'],
+  };
+
+  // What the table should notice about one move. `big` ones take the middle of the screen, the rest only mark the seat.
+  function moments(prev, s, cue) {
+    const before = prev.round;
+    const r = s.round;
+    if (!cue || !before || !r || before.n !== r.n) return [];
+    const list = movesOf(prev, s, cue);
+    const table = (id, kind, word, sub, quip, rest) => list.push({ id, mood: kind, big: true, whole: true, word, sub, quip: quip ? QUIPS[quip][r.log.length % QUIPS[quip].length] : '', ...rest });
+    const open = s.online && s.online.game.id === 'signal' ? s.online.game.open : null;
+    if (open && prev.online && prev.online.game.open.length !== open.length) {
+      const green = Games.linesOf(open).flatMap((x, i) => (Games.isGreen(x) ? [i + 1] : []));
+      table(null, green.length ? 'green' : 'red', green.length ? 'Green light!' : 'Red light!', !green.length ? 'No jokers for anyone' : green.length === 3 ? 'All 3 lines are jokers' : green.length === 2 ? `Lines ${green.join(' and ')} are jokers` : `Only line ${green[0]} gives jokers`);
+    }
+    const boots = (x) => Engine.potTotal(x) / s.settings.boot;
+    if (cue.type === 'bet' && s.phase === 'betting') {
+      if (boots(prev) < 100 && boots(s) >= 100) table(null, 'rich', 'Jackpot!', `${Engine.inr(Engine.potTotal(s))} in the pot`, 'hot');
+      else if (boots(prev) < 25 && boots(s) >= 25) table(null, 'rich', 'Pot is hot!', `${Engine.inr(Engine.potTotal(s))} in the pot`, 'hot');
+    }
+    const left = r.seats.filter((x) => !x.folded).map((x) => x.id);
+    if (left.length === 2 && s.phase === 'betting' && before.seats.filter((x) => !x.folded).length > 2) table(left[0], 'shifty', 'Face off!', `${left.map((id) => s.players.find((p) => p.id === id).name).join(' against ')}`, 'faceoff', { to: left[1], toMood: 'shifty' });
+    return list;
+  }
+
+  // Titles for the round that just ended, from the public moves alone. One each.
+  function awards(moves = []) {
+    const did = (...kinds) => moves.filter((x) => kinds.includes(x.kind));
+    const [boot] = did('boot');
+    const [win] = did('win');
+    if (!boot || !win) return [];
+    const count = (id, ...kinds) => did(...kinds).filter((x) => x.ids[0] === id).length;
+    const put = (id) => moves.filter((x) => !['boot', 'win'].includes(x.kind) && x.ids[0] === id).reduce((sum, x) => sum + x.amount, 0);
+    const top = (score, least) => boot.ids.filter((id) => !given.has(id) && score(id) >= least).sort((a, b) => score(b) - score(a))[0];
+    const given = new Map();
+    const give = (id, kind, tag, why) => { if (id !== undefined && !given.has(id)) given.set(id, { id, mood: kind, tag, why }); };
+    const packs = did('pack').flatMap((x) => x.ids);
+    if (win.ids.length === 1 && packs.length === boot.ids.length - 1) give(win.ids[0], 'cool', 'Bluff master?', 'won without showing a card');
+    win.ids.forEach((id) => give(id, 'khush', 'Baazigar', 'took the pot'));
+    give(top(put, 1), 'cry', 'Dil dariya', 'gave the most to the pot');
+    give(top((id) => count(id, 'blind'), 2), 'cool', 'Andha-dhund', 'kept betting without looking');
+    give(top((id) => count(id, 'raise'), 2), 'rich', 'Garam dimaag', 'could not stop raising');
+    give(top((id) => count(id, 'sideshow'), 1), 'shifty', 'Jasoos', 'had to see someone’s cards');
+    give(packs[0], 'sweat', 'Jaldi mein', 'packed first');
+    return [...given.values()];
+  }
+
+  const awardsOf = (s) => {
+    const round = !s.round && s.last && s.history.findLast((h) => h.type === 'round');
+    return round && round.n === s.last.n && !(s.online && s.online.game.id === 'khush') ? awards(round.moves) : [];
+  };
+  const awardStrip = (s) => {
+    const list = awardsOf(s);
+    return list.length ? `<ul class="awards" aria-label="Titles for round ${s.last.n}">${list.map((x) => `<li style="--powder:${Rangoli.colorOf(x.id)}">${mood(x.mood)}<span><b>${x.tag}</b> ${name(s, x.id)} ${x.why}</span></li>`).join('')}</ul>` : '';
+  };
+
+  function movesOf(prev, s, cue) {
+    const before = prev.round;
+    const r = s.round;
+    const say = (id, kind, tag, rest) => ({ id, mood: kind, tag, ...rest });
+    const loud = (id, kind, tag, word, sub, quip, rest) => say(id, kind, tag, { big: true, word, sub, quip: quip ? QUIPS[quip][r.log.length % QUIPS[quip].length] : '', ...rest });
+    const called = (id) => s.players.find((p) => p.id === id).name;
+    const actor = before.turn;
+    const seat = r.seats.find((x) => x.id === actor);
+    const paid = Engine.inr(seat.paid - before.seats.find((x) => x.id === actor).paid);
+    const life = cue.lost ? [loud(cue.lost, 'hurt', cue.out ? 'Out' : 'Lost a life', cue.out ? 'Out!' : 'Ouch!', cue.out ? 'lost the last life' : 'loses a life', cue.out ? 'out' : 'life')] : [];
+    switch (cue.type) {
+      case 'fold': return [loud(actor, 'cry', 'Packed', 'Pack!', 'is out of this round', 'pack')];
+      case 'bet':
+        if (seat.allIn) return [loud(actor, 'sweat', 'All-in', 'All in!', `puts in ${paid}`, 'allin')];
+        if (cue.raise) return [loud(actor, 'rich', `Raised ${paid}`, 'Raise!', `makes it ${paid}`, 'raise')];
+        return [say(actor, 'cool', `${seat.status === 'blind' ? 'Blind' : 'Chaal'} ${paid}`)];
+      case 'see': return [say(cue.id, 'shock', 'Saw cards')];
+      case 'show': return [loud(actor, 'shock', 'Show', 'Show!', 'wants all cards open', 'show')];
+      case 'sideshow': return [loud(actor, 'shifty', 'Side show', 'Side show!', `asks ${called(r.pending.to)} to compare cards`, 'side', { to: r.pending.to, toMood: 'shock' })];
+      case 'sideshowReply': {
+        const { from, to } = before.pending;
+        return cue.accept ? [say(to, 'shifty', 'Accepted')] : [loud(to, 'cool', 'Refused', 'No way!', `refuses ${called(from)}’s side show`, 'refuse')];
+      }
+      case 'sideshowResult': {
+        const { from, to } = before.pending;
+        const winner = cue.loser === from ? to : from;
+        return [loud(cue.loser, 'cry', 'Packed', 'Pack!', `loses the side show to ${called(winner)}`, 'beaten', { to: winner, toMood: 'khush' })];
+      }
+      case 'little': {
+        const [id, to] = cue.ids;
+        return [...(cue.out ? [loud(cue.out, 'cry', 'Packed', 'Pack!', 'is out of this deal', 'pack')] : []),
+          loud(id, 'king', `${rankName(cue.little)} Little`, `${rankName(cue.little)} Little!`, `wins it. ${rankName('QKJ'['JQK'.indexOf(cue.little)])} Little is next`, 'little', to ? { to, toMood: 'king' } : {})];
+      }
+      case 'ante': return [say(actor, 'cool', 'Added a card')];
+      case 'keep': return [loud(cue.id, 'khush', 'Khush', 'Khush!', 'keeps the card', 'keep'), ...life];
+      case 'swap': return [
+        loud(cue.id, 'na', 'Na khush', 'Na khush!', cue.to ? `${cue.ok ? 'swaps' : 'wants to swap'} with ${called(cue.to)}` : cue.ok ? 'swaps with the deck' : 'gets a King from the deck, so no swap', 'swap', cue.to ? { to: cue.to, toMood: 'shock', cards: cue.ok } : {}),
+        ...(cue.to && !cue.ok ? [loud(cue.to, 'king', 'Refused', 'King!', `refuses ${called(cue.id)}`, 'king', { to: cue.id, toMood: 'cry' })] : []), ...life];
+      case 'drop':
+        if (cue.swaps && cue.swaps.length) return cue.swaps.map(([id, to]) => loud(id, 'na', 'Swapped', 'Swap!', `swaps a card with ${called(to)}`, 'swap', { to, toMood: 'shock', cards: true }));
+        return [{ id: cue.id, mood: 'shock', big: true, word: cue.news, sub: cue.text, whole: true }, ...cue.ids.map((id) => loud(id, 'hurt', 'Burst', 'Burst!', 'had the burst card', 'burst'))];
+      default: return [];
+    }
+  }
+
   const TALK = ['😂', '😎', '😱', '🔥', '🙏', '👏', 'Chal!', 'Dum hai?', 'Bluff!', 'Jaldi karo!', 'Arre yaar!', 'Ab dekho!'];
-  const talkTray = (ui) => (ui.talk ? `<div class="talk" role="group" aria-label="Say something">${TALK.map((x, i) => `<button type="button" class="btn" data-do="say" data-arg="${i}">${x}</button>`).join('')}</div>` : '');
+  const THROWS = [
+    { icon: '🍅', name: 'Tomato', mood: 'hurt', says: 'Phachaak!' },
+    { icon: '🩴', name: 'Chappal', mood: 'hurt', says: 'Dhishoom!' },
+    { icon: '🧻', name: 'Tissue', mood: 'cry', says: 'Ro mat, yaar' },
+    { icon: '🌹', name: 'Rose', mood: 'khush', says: 'Waah waah!' },
+    { icon: '🍿', name: 'Popcorn', mood: 'shifty', says: 'Kya drama hai!' },
+    { icon: '💸', name: 'Cash', mood: 'rich', says: 'Shagun lo!' },
+  ];
+  const talkTray = (s, ui) => (ui.aim && s.players.some((p) => p.id === ui.aim) ? `<div class="talk" role="group" aria-label="Throw something at ${name(s, ui.aim)}"><p class="talk-lead">Throw at <strong>${name(s, ui.aim)}</strong></p>${THROWS.map((x, i) => `<button type="button" class="btn" data-do="throw" data-arg="${i}" aria-label="${x.name}">${x.icon}</button>`).join('')}<button type="button" class="btn-quiet" data-do="aim" data-arg="${ui.aim}">Cancel</button></div>`
+    : ui.talk ? `<div class="talk" role="group" aria-label="Say something">${TALK.map((x, i) => `<button type="button" class="btn" data-do="say" data-arg="${i}">${x}</button>`).join('')}<p class="hint">Tap a player at the table to throw something at them.</p></div>` : '');
 
   function khushPanel(s, say) {
     const { me, khush } = s.online;
@@ -531,19 +694,32 @@ const View = (() => {
     return say(`<strong>Add a card to the row</strong> ${clock()}`, picked ? `Left pushes out the last card, right pushes out the first. Costs ${inr(s.settings.boot)}.` : `Compulsory round ${lap} of 2. Tap one of your cards.`, ['left', 'right'].map((side) => btn(`${picked ? `${r === 'T' ? '10' : r}${SUITS[suit][0]} on the` : 'Add on the'} ${side}`, 'push', { arg: side, cls: 'outline', disabled: !picked })).join(''));
   }
 
+  function choicePanel(s, ui, say) {
+    const { me, hand, picking } = s.online;
+    const { kind, need, done, to } = picking;
+    if (kind === 'joker') {
+      if (need[0] !== me) return say(`<strong>${name(s, need[0])}</strong> is choosing the next joker ${clock()}`, 'Whoever packs picks the new number.');
+      return `${say(`<strong>You packed. Choose the next joker</strong> ${clock()}`)}<div class="rank-pick">${[...Cards.RANKS].reverse().map((r) => `<button type="button" class="btn" data-do="pick" data-arg="${r}" aria-label="${rankName(r)}">${r === 'T' ? '10' : r}</button>`).join('')}</div>`;
+    }
+    if (!need.includes(me) || done.includes(me)) return say(`<strong>${done.length} of ${need.length} have chosen</strong> ${clock()}`, 'Betting starts when everyone has.');
+    if (kind === 'swap') return say(`<strong>Swap one card with ${name(s, to)}?</strong> ${clock()}`, 'Both cards are picked at random.', btn('Keep my cards', 'pick', { arg: 'no', cls: 'outline' }) + btn(`Swap with ${name(s, to)}`, 'pick', { arg: 'yes', cls: 'primary' }));
+    const card = hand.cards.includes(ui.card) ? ui.card : null;
+    return say(`<strong>Choose a joker for ${name(s, to)}</strong> ${clock()}`, card ? 'You keep the card. They get its number as a joker.' : 'Tap one of your cards.', btn(card ? `Give ${name(s, to)} the ${rankName(card[0])}` : 'Give a joker', 'pick', { arg: card || '', cls: 'primary', disabled: !card }));
+  }
+
   const clock = () => '<span class="clock" data-clock></span>';
 
   function myHand(s, ui) {
-    const { me, hand, lap } = s.online;
+    const { me, hand, lap, picking } = s.online;
     const mine = s.round && s.round.seats.find((x) => x.id === me);
     if ((!hand && !mine) || (mine && mine.folded && s.online.khush)) return '';
     const count = Games.get(s.online.game.id).cards;
-    const label = hand ? `${s.round ? '' : 'Last round: '}${esc(hand.name)}` : mine.folded ? 'Packed' : count > 1 ? 'Your cards' : 'Your card';
-    const pick = lap && mine && s.round.turn === me;
+    const label = hand && hand.hidden ? 'Others see the rest' : hand ? `${s.round ? '' : 'Last round: '}${esc(hand.name || 'Your cards')}` : mine.folded ? 'Packed' : count > 1 ? 'Your cards' : 'Your card';
+    const pick = mine && ((lap && s.round.turn === me) || (picking && picking.kind === 'gift' && picking.need.includes(me) && !picking.done.includes(me)));
     const shown = !hand ? `<span class="faces${count > 4 ? ' is-many' : ''}" role="img" aria-label="${count > 1 ? `Your ${count} cards` : 'Your card'}, face down">${'<span class="face is-back"></span>'.repeat(count)}</span>`
       : pick ? `<span class="faces is-pick">${hand.cards.map(([r, suit]) => `<button type="button" class="face${'HD'.includes(suit) ? ' is-red' : ''}${hand.wild.includes(r + suit) ? ' is-joker' : ''}" data-do="pickCard" data-arg="${r + suit}" aria-pressed="${ui.card === r + suit}" aria-label="${RANKS[r] || r} of ${SUITS[suit][1]}"><b>${r === 'T' ? '10' : r}</b><i>${SUITS[suit][0]}</i></button>`).join('')}</span>`
-        : `<button type="button" class="big-btn" data-do="bigHand" aria-label="Show your cards big: ${hand.cards.map(([r, suit]) => `${RANKS[r] || r} of ${SUITS[suit][1]}`).join(', ')}">${faces(hand.cards, false, hand.wild)}</button>`;
-    return `<div class="hands-row"><div class="hand my-hand">${shown}<span class="hand-name">${label}</span></div>${s.round && s.online.game.open.length ? `<div class="hand on-table">${middleCards(s.online.game)}<span class="hand-name">${Games.get(s.online.game.id).name}</span></div>` : ''}</div>`;
+        : `<button type="button" class="big-btn" data-do="bigHand" aria-label="Show your cards big: ${hand.cards.map(([r, suit]) => `${RANKS[r] || r} of ${SUITS[suit][1]}`).join(', ')}">${faces(hand.cards, false, hand.wild, hand.hidden)}</button>`;
+    return `<div class="hands-row"><div class="hand my-hand">${shown}<span class="hand-name">${label}</span></div>${s.round && s.online.game.open.length ? `<div class="hand on-table">${middleCards(s.online.game)}<span class="hand-name">${s.online.game.id === 'mine' ? 'Your joker' : Games.get(s.online.game.id).name}</span></div>` : ''}</div>`;
   }
 
   function onlinePanel(s, ui) {
@@ -582,15 +758,16 @@ const View = (() => {
     else if (r.pending && r.pending.stage === 'judge') body = say(`<strong>${name(s, r.pending.from)}</strong> and <strong>${name(s, r.pending.to)}</strong> are comparing cards`, 'Only those two can see them.');
     else if (r.pending && r.pending.to === me) body = say(`<strong>${name(s, r.pending.from)}</strong> wants a side show ${clock()}`, 'If you accept, you both see each other’s cards and the lower hand packs.', btn('Refuse', 'sideshowReply', { arg: 'no' }) + btn('Accept', 'sideshowReply', { arg: 'yes', cls: 'primary' }));
     else if (r.pending) body = say(`Waiting for <strong>${name(s, r.pending.to)}</strong> to answer the side show ${clock()}`, '', see);
+    else if (s.online.picking) body = choicePanel(s, ui, say);
     else if (s.online.khush) body = khushPanel(s, say);
     else if (s.online.lap) body = r.turn === me ? thumkaPanel(s, ui, say) : say(`<strong>${name(s, r.turn)}</strong> is adding a card ${clock()}`, `Compulsory round ${s.online.lap} of 2.`);
     else if (r.turn === me) body = bettingPanel(s);
     else body = say(`<strong>${name(s, r.turn)}</strong> to act ${clock()}`, me === null || !mine ? 'You join from the next round.' : mine.folded ? 'You packed this round.' : mine.allIn ? 'You are all-in.' : '', see);
-    return talkTray(ui) + myHand(s, ui) + body;
+    return talkTray(s, ui) + (r ? '' : awardStrip(s)) + myHand(s, ui) + body;
   }
 
   function onlinePlayersSheet(s) {
-    const { me, isHost, waiting } = s.online;
+    const { me, isHost, waiting, flips } = s.online;
     const loans = s.loans.map((l) => `
       <li class="loan-row">
         <span>${name(s, l.to)} owes ${name(s, l.from)} <strong>${inr(l.amount)}</strong></span>
@@ -599,6 +776,11 @@ const View = (() => {
           <button type="submit" class="btn">Repay</button>
         </form>` : ''}
       </li>`).join('');
+    const sitButton = (p) => {
+      const flip = flips.includes(p.id);
+      const label = flip ? 'Undo' : p.sitting ? 'Sit out' : p.id === me ? 'Sit back in' : 'Bring back';
+      return `<div class="sit-row">${btn(`${label}${s.round && !flip ? ' next round' : ''}`, 'sit', { arg: p.id })}${flip ? `<span class="hint">${p.sitting ? 'Sits out from the next round.' : 'Comes back next round.'}</span>` : ''}</div>`;
+    };
     const rows = [...s.players].sort((a, b) => (b.id === me) - (a.id === me)).map((p) => {
       const seat = s.round && s.round.seats.find((x) => x.id === p.id);
       const locked = s.phase === 'showdown' || (seat && seat.allIn);
@@ -611,7 +793,7 @@ const View = (() => {
           <input name="amount" type="number" inputmode="numeric" min="1" step="1" value="${form[3]}" aria-label="${form[2]}">
           <button type="submit" class="btn">${form[1]}</button>
         </form>`}
-        ${p.id === me && !s.round ? btn(p.sitting ? 'Sit out' : 'Sit back in', 'sit', { arg: p.id }) : ''}
+        ${p.id === me || isHost ? sitButton(p) : ''}
       </li>`;
     }).join('');
     return sheetFrame('Players', `
@@ -663,8 +845,8 @@ const View = (() => {
 
   function table(s, ui) {
     const n = s.players.length;
-    const panel = s.online ? onlinePanel(s, ui) : s.phase === 'betting' ? bettingPanel(s) : s.phase === 'showdown' ? showdownPanel(s, ui) : lobbyPanel(s);
-    const sheet = ui.sheet === 'ledger' ? ledgerSheet(s) : ui.sheet === 'players' ? (s.online ? onlinePlayersSheet(s) : playersSheet(s)) : ui.sheet === 'rules' ? rulesSheet(s, ui) : ui.sheet === 'games' ? gamesSheet(s) : ui.sheet === 'how' ? howSheet(s) : '';
+    const panel = s.online ? onlinePanel(s, ui) : s.phase === 'betting' ? bettingPanel(s) : s.phase === 'showdown' ? showdownPanel(s, ui) : awardStrip(s) + lobbyPanel(s);
+    const sheet = ui.sheet === 'ledger' ? ledgerSheet(s) : ui.sheet === 'players' ? (s.online ? onlinePlayersSheet(s) : playersSheet(s)) : ui.sheet === 'rules' ? rulesSheet(s, ui) : ui.sheet === 'games' ? gamesSheet(s) : ui.sheet === 'list' ? listSheet(s, ui) : ui.sheet === 'how' ? howSheet(s) : '';
     const must = s.online && !s.online.status ? mustSee(s, ui) : '';
     return `
       <div class="app">
@@ -676,7 +858,7 @@ const View = (() => {
             </div>
           </div>
           ${center(s)}
-          <ol class="seats">${s.players.map((p, i) => seat(s, p, i, n)).join('')}</ol>
+          <ol class="seats">${s.players.map((p, i) => seat(s, p, i, n, ui)).join('')}</ol>
         </main>
         <section class="panel" aria-label="Actions" tabindex="-1">
           ${ui.error && !ui.sheet ? `<p class="error" id="error" role="alert">${esc(ui.error)}</p>` : ''}
@@ -691,7 +873,7 @@ const View = (() => {
     return table(s, ui);
   }
 
-  return { render, breakdown, TALK };
+  return { render, breakdown, moments, awards, awardsOf, mood, TALK, THROWS };
 })();
 
 if (typeof module !== 'undefined') module.exports = View;

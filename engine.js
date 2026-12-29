@@ -167,18 +167,23 @@ const Engine = (() => {
   }
 
   function toShowdown(s, reason) {
+    const { match } = s.round.rules || {};
+    const pots = match ? [{ amount: potTotal(s), live: live(s).map((x) => x.id) }] : buildShowdownPots(s);
     s.round.pending = null;
-    s.round.showdown = { reason, pots: buildShowdownPots(s), idx: 0 };
+    s.round.showdown = { reason, pots, idx: 0 };
     s.round.pots = [];
     s.phase = 'showdown';
+    if (match) return;
     resolveUncontested(s);
   }
+
+  const overLimit = (s) => !!s.settings.potLimit && !(s.round.rules && s.round.rules.match) && potTotal(s) >= s.settings.potLimit;
 
   function roundEnded(s) {
     if (live(s).length === 1) { toShowdown(s, 'last'); return true; }
     const stillIn = active(s);
     if (stillIn.length === 0 || (stillIn.length === 1 && !owedBy(s, stillIn[0].id))) { toShowdown(s, 'allin'); return true; }
-    if (s.settings.potLimit && potTotal(s) >= s.settings.potLimit) { toShowdown(s, 'limit'); return true; }
+    if (overLimit(s)) { toShowdown(s, 'limit'); return true; }
     return false;
   }
 
@@ -461,7 +466,7 @@ const Engine = (() => {
       if (s.settings.style === 'double') raiseStake(s);
       mark(s, 'sideshow', [o.id, o.sideshow.target], o.sideshow.cost);
       log(s, `${player(s, o.id).name} chaal ${inr(o.sideshow.cost)} and asked ${player(s, o.sideshow.target).name} for a side show`);
-      if (s.settings.potLimit && potTotal(s) >= s.settings.potLimit) { toShowdown(s, 'limit'); return; }
+      if (overLimit(s)) { toShowdown(s, 'limit'); return; }
       s.round.pending = { from: o.id, to: o.sideshow.target, stage: s.settings.sideshowForced === false ? 'ask' : 'judge' };
     },
 
@@ -488,6 +493,25 @@ const Engine = (() => {
       mark(s, 'pack', [loser]);
       log(s, `${player(s, loser).name} lost the side show and packed`);
       s.round.pending = null;
+      if (!roundEnded(s)) advance(s);
+    },
+
+    carry(s, { text }) {
+      const r = s.round;
+      if (s.phase !== 'showdown' || !r.rules.match) fail('There is no pot to carry.');
+      const order = r.seats.map((x) => x.id);
+      s.dealerId = order[(order.indexOf(s.dealerId) + 1) % order.length];
+      s.round = {
+        ...r,
+        stake: s.settings.boot,
+        turn: s.dealerId,
+        showdown: null,
+        pots: [{ amount: r.showdown.pots[0].amount, eligible: order }],
+        seats: r.seats.map((x) => ({ ...x, status: 'blind', folded: false, allIn: !player(s, x.id).chips, blinds: 0 })),
+      };
+      s.phase = 'betting';
+      log(s, text);
+      if (s.round.seats.some((x) => x.allIn)) closePot(s, 0);
       if (!roundEnded(s)) advance(s);
     },
 

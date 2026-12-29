@@ -72,7 +72,7 @@ const examples = {
   },
   kissing: () => {
     assert.equal(name('kissing', '7S 7D 4C 5H QS'), 'Trail of Queens');
-    assert.equal(name('kissing', '2S 2H 9D 9C KH'), 'Trail of 9s', 'only one pair can become a joker');
+    assert.equal(name('kissing', '2S 2H 9D 9C KH'), 'Trail of Kings', 'both pairs can become jokers');
     assert.equal(name('kissing', 'KS AD 4C 7H TC'), 'Ace high', 'K-A makes no joker');
     assert.equal(name('kissing', 'AS 2H 7D 9C JH'), 'Trail of Jacks', 'A-2 runs and 7-9 jumps');
   },
@@ -117,6 +117,19 @@ const examples = {
     assert.equal(name('waterfall', '5S 9H QD', '5C 9D 2H'), 'Pair of Queens', 'only one column counts');
     assert.equal(name('waterfall', '5S 9H QD', '5C KD 2H 9C 3D 4H'), 'Trail of Queens');
   },
+  signal: () => {
+    assert.equal(name('signal', '5S 9H QD', '5C 9D 2H'), 'Pair of Queens', 'only the black card gives jokers');
+    assert.equal(name('signal', '5S 9H QD', '5C 9S 2H'), 'Trail of Queens', '2 black and 1 red: both black lines count');
+    assert.equal(name('signal', '5S 9H 9C', '5H 9D 2H'), 'Pair of 9s', 'all red: no jokers');
+    assert.equal(name('signal', '5S 9H 9C', '5C 7S 2H 4H 3H 2S'), 'Pair of 9s', 'a red card on top switches the line off');
+    assert.equal(name('signal', '2D 9H 9C', '5C 7S 2H 4H 3H 2S'), 'Trail of 9s', 'and a black one switches it on');
+  },
+  laxmi: () => {
+    const hand = (cards, little) => Games.hand('laxmi', c(cards), { open: [], little }).name;
+    assert.equal(hand('JS 9D 4C', 'J'), 'Trail of 9s');
+    assert.equal(hand('JS 9D 4C', 'Q'), 'Sequence J-10-9');
+    assert.equal(hand('KS 9D 4C', 'K'), 'Trail of 9s');
+  },
   folding: () => assert.equal(name('folding', '9S 9H 4D', '4D KC'), 'Trail of 9s'),
   colourburst: () => {
     assert.equal(name('colourburst', '6S 9H 9D', '6H'), 'Trail of 9s');
@@ -129,6 +142,33 @@ const examples = {
     beats('khush', 'KS', 'QS');
   },
   highlow: () => beats('highlow', 'JS JD JC', 'AS KH 9D'),
+  hukam: () => {
+    assert.equal(name('hukam', '9S 9D 2H', '7H'), 'Trail of 9s');
+    assert.equal(name('hukam', '9S 9D 7S', '7H'), 'Pair of 9s', 'the number is not a joker, only the suit');
+  },
+  redblack: () => {
+    assert.equal(Games.hand('redblack', c('9S 9C 2H'), { open: [], colour: 'red' }).name, 'Trail of 9s');
+    assert.equal(Games.hand('redblack', c('9S 9C 2H'), { open: [], colour: 'black' }).name, 'Trail of 2s');
+  },
+  skiprun: () => {
+    assert.equal(name('skiprun', '5S 7H 9D'), 'Skip run 9-7-5');
+    assert.equal(name('skiprun', '5S 6H 7D'), '7 high', 'a normal run is only a high card');
+    assert.equal(name('skiprun', '5S 6S 7S'), 'Colour, 7 high');
+    assert.equal(name('skiprun', 'AS 3S 5S'), 'Pure skip run A-3-5');
+    beats('skiprun', 'AS 3H 5S', 'AS QH TS');
+    beats('skiprun', 'AS QH TS', 'KS JH 9S');
+    beats('skiprun', '6S 4H 2D', 'AS KS 9S');
+  },
+  bust: () => {
+    assert.match(name('bust', '7S AH AD', '7C'), /^Bust/);
+    beats('bust', '2S 3H 5D', '7S AH AD', '7C');
+  },
+  shared: () => {
+    assert.equal(name('shared', '9S 2H', '9H 9D KC'), 'Trail of 9s');
+    beats('shared', '9S 2H', 'KS QH', '9H 9D KC');
+  },
+  packer: () => assert.equal(name('packer', '9S 9H QD', 'QX'), 'Trail of 9s'),
+  mine: () => assert.equal(name('mine', '9S 9H QD', 'QX'), 'Trail of 9s'),
 };
 Object.entries(examples).forEach(([id, t]) => Object.defineProperty(t, 'name', { value: `example_${id}` }));
 
@@ -551,6 +591,11 @@ function fuzzEveryGame() {
           room.members.forEach((m) => { if (room.state.players.find((p) => p.id === m.id).chips < 100) act(room, m.token, 'rebuy', { amount: 200 }); });
           act(room, 'A', 'deal');
           rounds++;
+        } else if (room.picking) {
+          const { kind, need, ids } = room.picking;
+          const id = need.find((x) => !(x in ids));
+          if (Math.random() < 0.1) due(room);
+          else act(room, room.members.find((m) => m.id === id).token, 'pick', { value: kind === 'gift' ? room.hands[id][0] : kind === 'swap' ? (Math.random() < 0.5 ? 'yes' : 'no') : '7' });
         } else if (room.state.phase === 'showdown' || room.state.round.pending || (room.khush && room.khush.lost !== undefined)) { shows++; due(room); } else {
           const mine = room.hands[room.state.round.turn];
           const moves = g.id === 'khush' ? ['keep', 'swap'] : view(room, 'A').lap ? ['push'] : ['bet', 'bet', 'see', 'fold', 'show', 'sideshow'];
@@ -566,7 +611,7 @@ function fuzzEveryGame() {
           const may = new Set([v.hand && m.id, ...(v.result ? v.result.ids : []), ...room.shown]);
           if (g.id === 'cobra') room.members.forEach((x) => x.id !== m.id && may.add(x.id));
           const text = new Set(JSON.stringify(v).match(/"[2-9TJQKA][SHDC]"/g));
-          Object.entries(room.hands).forEach(([id, hand]) => { if (!may.has(Number(id))) assert.ok(!hand.some((x) => !room.game.open.includes(x) && text.has(`"${x}"`)), `${g.id} leaked a card`); });
+          Object.entries(room.hands).forEach(([id, all]) => { const hand = g.id === 'forehead' && room.state.round ? (Number(id) === m.id ? all.slice(1) : all.slice(0, 1)) : all; if (g.id === 'forehead' ? !(room.shown.includes(Number(id)) || (v.result && v.result.ids.includes(Number(id))) || (!room.state.round && Number(id) === m.id)) : !may.has(Number(id))) assert.ok(!hand.some((x) => !room.game.open.includes(x) && text.has(`"${x}"`)), `${g.id} leaked a card`); });
         });
       }
       assert.ok(rounds > 1, `${g.id} got stuck with ${n}`);
@@ -576,7 +621,7 @@ function fuzzEveryGame() {
 }
 
 function seenCardsOpenBig() {
-  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Rangoli = require('./rangoli.js');
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
   const View = require('./view.js');
   const room = table('normal', 2);
   const html = () => { const { state, hand, left, ...rest } = view(room, 'A'); return View.render({ ...state, draft: null, history: [], undo: [], online: { ...rest, hand } }, { sheet: null, error: '', selected: [] }); };
@@ -586,7 +631,401 @@ function seenCardsOpenBig() {
   assert.match(html(), /data-do="bigHand" aria-label="Show your cards big: \w+ of \w+, \w+ of \w+, \w+ of \w+/);
 }
 
-const tests = [seenCardsOpenBig, ...Object.values(examples), hostPicksTheGame, everyGameDealsTheRightCards, middleJokersAlwaysHaveAGap, bigHandsLimitTheTable, noBlindGamesStartSeen, noPairMeansPack, muflisPaysTheLowestHand, muflisSideShowPacksTheHigherHand, highLowSplitsThePot, highLowTiesShareTheirHalf, cobraHidesOnlyYourOwnCard, burstPlayersMustPackOnceTheyLook, faceoffUsesOnlyBigCards, packedCardsChangeTheJokers, foldingJokerKeepsTheHiddenCardSecret, colourBurstOpensACardEachRound, nobodyBurstsIfEveryoneWould, thumkaHasTwoCompulsoryRounds, playersNeedEnoughForTheWholeGame, khushSwapsAndKings, khushDealerKeepsWhenTheDeckHasAKing, khushMatchingCardsAreSafe, khushLastPlayerTakesThePot, khushTimeoutKeepsTheCard, resultsAreExplained, comparingTakesItsTime, showExplainsTheWinner, tableTalk, winningRunsAreCounted, everyGameExplainsItself, fuzzEveryGame];
+function everyoneCanBrowseTheGames() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const View = require('./view.js');
+  const room = table('normal', 2);
+  const page = (token, ui) => { const { state, hand, left, ...rest } = view(room, token); return View.render({ ...state, draft: null, history: [], undo: [], online: { ...rest, hand } }, { sheet: null, error: '', selected: [], ...ui }); };
+  const check = (html, who) => {
+    Games.list.forEach((g) => assert.ok(html.includes(`data-do="look" data-arg="${g.id}"`), `${who} sees ${g.name}`));
+    assert.equal(html.includes('data-do="pickGame"'), false, `${who} only looks`);
+  };
+  ['A', 'B'].forEach((who) => {
+    assert.ok(page(who).includes('data-do="sheet" data-arg="list"'), 'the button is in the header');
+    check(page(who, { sheet: 'list' }), who);
+  });
+  const rule = Games.get('muflis').how[1];
+  assert.equal(page('B', { sheet: 'list' }).includes(rule), false);
+  assert.ok(page('B', { sheet: 'list', look: ['muflis'] }).includes(rule), 'tapping a game shows its rules');
+  act(room, 'A', 'deal');
+  check(page('B', { sheet: 'list' }), 'a player in a round');
+  const real = Engine.dispatch(Engine.fresh(), { type: 'start', names: ['A', 'B'], settings: { ...Engine.DEFAULTS } });
+  assert.ok(View.render(real, { sheet: null, error: '', selected: [] }).includes('data-arg="list"'));
+  check(View.render(real, { sheet: 'list', error: '', selected: [], look: Games.list.map((g) => g.id) }), 'the real-cards table');
+}
+
+function bustCardPutsYouOut() {
+  const room = table('bust', 3);
+  act(room, 'A', 'deal');
+  room.hands = { 1: c('2S 3H 5D'), 2: c('7S AH AD'), 3: c('KS QH 9D') };
+  room.game = { ...room.game, open: c('7C') };
+  assert.equal(view(room, 'B').mustPack, false, 'a blind player is not told');
+  act(room, 'B', 'see');
+  assert.equal(view(room, 'B').mustPack, true);
+  assert.throws(() => act(room, 'B', 'bet'), /bust card/);
+  act(room, 'B', 'fold');
+  act(room, 'C', 'see');
+  act(room, 'C', 'bet');
+}
+
+function foreheadHidesTwoOfYourOwn() {
+  const room = table('forehead', 3);
+  act(room, 'A', 'deal');
+  room.hands = { 1: c('2S 3H 5D'), 2: c('7S AH AD'), 3: c('KS QH 9D') };
+  const seen = (token) => [...new Set(JSON.stringify(view(room, token)).match(/"[2-9TJQKA][SHDC]"/g))].map((x) => x.slice(1, 3)).sort();
+  assert.deepEqual(seen('B'), c('7S 3H 5D QH 9D').sort());
+  assert.deepEqual(view(room, 'B').hand, { cards: c('7S'), name: '', wild: [], hidden: 2 });
+  assert.equal(JSON.stringify(view(room, 'B')).includes('Pair of Aces'), false);
+  assert.throws(() => act(room, 'B', 'see'));
+  act(room, 'B', 'fold');
+  assert.deepEqual(seen('B'), c('7S 3H 5D QH 9D').sort(), 'packing does not show the rest');
+  assert.deepEqual(Object.keys(view(room, 'A').hands), ['3'], 'a packed hand is put away');
+  act(room, 'C', 'show');
+  assert.deepEqual(view(room, 'A').hand.cards, c('2S 3H 5D'), 'a show opens everything');
+}
+
+function yourCardIsYourNeighboursJoker() {
+  const room = table('mine', 3);
+  act(room, 'A', 'deal');
+  room.hands = { 1: c('2S 3H 5D'), 2: c('7S AH AD'), 3: c('KS 7H 9D') };
+  assert.deepEqual(view(room, 'B').picking, { kind: 'gift', need: [1, 2, 3], done: [], to: 3 });
+  assert.throws(() => act(room, 'B', 'bet'), /choosing/);
+  assert.throws(() => act(room, 'B', 'pick', { value: 'KS' }), /your own cards/);
+  act(room, 'B', 'pick', { value: '7S' });
+  assert.throws(() => act(room, 'B', 'pick', { value: 'AH' }), /already/);
+  assert.equal(JSON.stringify(view(room, 'C')).includes('7X'), false, 'nobody sees a choice early');
+  assert.deepEqual(view(room, 'C').picking.done, [2]);
+  act(room, 'A', 'pick', { value: '2S' });
+  act(room, 'C', 'pick', { value: '9D' });
+  assert.equal(view(room, 'C').picking, null);
+  assert.deepEqual(view(room, 'C').game.open, c('7X'));
+  assert.deepEqual(view(room, 'C').hand.wild, [], 'finding your own jokers is up to you');
+  assert.deepEqual(view(room, 'A').game.open, c('9X'));
+  assert.equal(JSON.stringify(view(room, 'A')).includes('7X'), false, 'only you see your joker');
+  act(room, 'B', 'fold');
+  act(room, 'C', 'show');
+  const { result } = view(room, 'B');
+  assert.deepEqual([result.hands[1].joker, result.hands[3].joker], ['9', '7'], 'a show explains the jokers');
+  assert.deepEqual(result.winners, [3]);
+}
+
+function neighbourSwapMovesOneCard() {
+  const room = table('swap', 3);
+  act(room, 'A', 'deal');
+  const before = structuredClone(room.hands);
+  assert.throws(() => act(room, 'B', 'pick', { value: 'maybe' }), /Swap or keep/);
+  act(room, 'B', 'pick', { value: 'yes' });
+  act(room, 'C', 'pick', { value: 'no' });
+  assert.deepEqual(room.hands, before, 'nothing moves until everyone has chosen');
+  act(room, 'A', 'pick', { value: 'no' });
+  const stayed = (id) => room.hands[id].filter((x) => before[id].includes(x)).length;
+  assert.deepEqual([stayed(1), stayed(2), stayed(3)], [3, 2, 2]);
+  assert.match(room.state.round.log.join(), /B swapped/);
+  assert.deepEqual(Object.values(room.hands).flat().sort(), Object.values(before).flat().sort());
+  act(room, 'B', 'bet');
+}
+
+function whoeverPacksPicksTheJoker() {
+  const room = table('packer', 3);
+  act(room, 'A', 'deal');
+  assert.equal(room.game.open.length, 1);
+  assert.equal(view(room, 'B').picking, null);
+  act(room, 'B', 'fold');
+  assert.deepEqual(view(room, 'A').picking, { kind: 'joker', need: [2], done: [], to: null });
+  assert.throws(() => act(room, 'C', 'bet'), /choosing/);
+  assert.throws(() => act(room, 'C', 'pick', { value: 'Q' }), /not choosing/);
+  assert.throws(() => act(room, 'B', 'pick', { value: 'QS' }), /number/);
+  act(room, 'B', 'pick', { value: 'Q' });
+  assert.deepEqual(view(room, 'A').game.open, c('QX'));
+  act(room, 'C', 'bet');
+  act(room, 'A', 'fold');
+  assert.equal(room.state.round, null, 'the last pack ends the round');
+  assert.equal(view(room, 'A').picking, null);
+}
+
+function slowChoosersDoNotStopTheTable() {
+  ['mine', 'swap'].forEach((id) => {
+    const room = table(id, 3);
+    act(room, 'A', 'deal');
+    const before = structuredClone(room.hands);
+    act(room, 'A', 'pick', { value: id === 'mine' ? room.hands[1][0] : 'no' });
+    due(room);
+    assert.equal(view(room, 'A').picking, null);
+    if (id === 'swap') assert.deepEqual(room.hands, before, 'saying nothing keeps your cards');
+    else ['A', 'B', 'C'].forEach((t) => assert.equal(view(room, t).game.open.length, 1));
+    act(room, 'B', 'bet');
+  });
+  const room = table('packer', 3);
+  act(room, 'A', 'deal');
+  act(room, 'B', 'fold');
+  assert.equal(Room.tick(room, now, new Set(['A', 'C'])), true, 'an absent player does not hold up the table');
+  assert.equal(room.picking, null);
+  assert.match(room.game.open[0], /^[2-9TJQKA]X$/);
+}
+
+function choicesAreEasyToMake() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const View = require('./view.js');
+  const html = (room, token, ui) => { const { state, hand, left, ...rest } = view(room, token); return View.render({ ...state, draft: null, history: [], undo: [], online: { ...rest, hand } }, { sheet: null, error: '', selected: [], ...ui }); };
+  const mine = table('mine', 3);
+  act(mine, 'A', 'deal');
+  const [card] = mine.hands[2];
+  assert.equal((html(mine, 'B').match(/data-do="pickCard"/g) || []).length, 3);
+  assert.match(html(mine, 'B'), /data-do="pick"[^>]* disabled/);
+  assert.ok(html(mine, 'B', { card }).includes(`data-do="pick" data-arg="${card}"`));
+  act(mine, 'B', 'pick', { value: card });
+  assert.equal(html(mine, 'B').includes('data-do="pickCard"'), false);
+  assert.ok(html(mine, 'B').includes('1 of 3'));
+  assert.equal(html(mine, 'B').includes('is-turn'), false, 'nobody has the turn yet');
+  ['A', 'C'].forEach((t) => act(mine, t, 'pick', { value: mine.hands[t === 'A' ? 1 : 3][0] }));
+  assert.ok(html(mine, 'C').includes('Your joker'));
+  assert.match(html(mine, 'C'), /aria-label="\w+ of any suit"/);
+  act(mine, 'B', 'fold');
+  act(mine, 'C', 'show');
+  assert.equal((html(mine, 'A').match(/Joker: /g) || []).length, 2);
+  const swap = table('swap', 3);
+  act(swap, 'A', 'deal');
+  assert.ok(html(swap, 'B').includes('Swap with C') && html(swap, 'B').includes('data-arg="no"'));
+  const packer = table('packer', 3);
+  act(packer, 'A', 'deal');
+  act(packer, 'B', 'fold');
+  assert.equal((html(packer, 'B').match(/data-do="pick"/g) || []).length, 13);
+  assert.equal(html(packer, 'C').includes('data-do="pick"'), false);
+  assert.ok(html(packer, 'C').includes('is choosing the next joker'));
+  const head = table('forehead', 3);
+  act(head, 'A', 'deal');
+  assert.equal((html(head, 'B').match(/class="face[^"]*" role="img"/g) || []).length, 5, '1 of yours and 2 from each of the others');
+  assert.ok(html(head, 'B').includes('Others see the rest'));
+  const bust = table('bust', 3);
+  act(bust, 'A', 'deal');
+  bust.hands[2] = c('7S AH AD');
+  bust.game = { ...bust.game, open: c('7C') };
+  act(bust, 'B', 'see');
+  assert.ok(html(bust, 'B').includes('You hold the bust card'));
+}
+
+function hostCanSitAnyoneOut() {
+  const room = table('normal', 4);
+  const sitting = () => room.state.players.filter((p) => p.sitting).map((p) => p.id);
+  assert.throws(() => act(room, 'B', 'sit', { who: 3 }), /Only the host/);
+  assert.throws(() => act(room, 'A', 'sit', { who: 99 }), /not at the table/);
+  act(room, 'A', 'sit', { who: 3 });
+  assert.deepEqual(sitting(), [1, 2, 4]);
+  act(room, 'A', 'deal');
+  assert.deepEqual(room.state.round.seats.map((x) => x.id), [1, 2, 4]);
+  act(room, 'A', 'sit', { who: 2 });
+  act(room, 'A', 'sit', { who: 3 });
+  assert.deepEqual(view(room, 'B').flips, [2, 3], 'mid-round it waits for the next round');
+  act(room, 'D', 'sit');
+  act(room, 'D', 'sit');
+  assert.equal(room.state.round.seats.length, 3, 'the round is not touched');
+  while (room.state.round) act(room, turnToken(room), 'fold');
+  act(room, 'A', 'deal');
+  assert.deepEqual(room.state.round.seats.map((x) => x.id), [1, 3, 4]);
+  assert.deepEqual(view(room, 'B').flips, []);
+}
+
+function sittingOutBeatsComingBackOnline() {
+  const room = table('normal', 4);
+  const ctx = (tokens) => ({ online: new Set(tokens), now });
+  const deal = (tokens) => { Room.act(room, 'A', { type: 'deal' }, ctx(tokens)); tokens.forEach((t) => { if (room.ready) Room.act(room, t, { type: 'ready' }, ctx(tokens)); }); };
+  deal(['A', 'B', 'C']);
+  assert.equal(room.state.players[3].sitting, false, 'D is away');
+  while (room.state.round) act(room, turnToken(room), 'fold');
+  act(room, 'A', 'sit', { who: 4 });
+  act(room, 'A', 'sit', { who: 4 });
+  deal(['A', 'B', 'C', 'D']);
+  assert.deepEqual(room.state.round.seats.map((x) => x.id), [1, 2, 3], 'the host sat D out, so D stays out');
+}
+
+function theAppDoesNotPlayYourHandForYou() {
+  Games.list.filter((g) => g.cards > 1).forEach((g) => {
+    const room = table(g.id, 3);
+    act(room, 'A', 'deal');
+    if (room.picking) return;
+    if (Engine.seatOf(room.state, 2).status === 'blind') act(room, 'B', 'see');
+    const v = view(room, 'B');
+    if (v.mustPack) return;
+    assert.deepEqual([v.hand.name, v.hand.wild], ['', []], g.id);
+  });
+  const room = table('kissing', 3);
+  act(room, 'A', 'deal');
+  room.hands = { 1: c('2S 5H 9D KC JH'), 2: c('7C 6C 3D KD QD'), 3: c('AS AH 4D 9C JH') };
+  act(room, 'B', 'see');
+  act(room, 'B', 'bet');
+  act(room, 'C', 'see');
+  act(room, 'C', 'sideshow');
+  assert.equal(view(room, 'C').result.hands[2].name, 'Trail of 3s', 'a side show explains both hands');
+  assert.equal(view(room, 'A').result, null, 'nobody else sees them');
+  assert.deepEqual(Games.hand('discard', c('KS KH 2D KC'), { open: [] }).used.sort(), c('KC KH KS'), 'and which cards play');
+}
+
+function movesAreAnnounced() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const { moments } = require('./view.js');
+  const after = (room, token, type, extra) => {
+    const prev = structuredClone(view(room, 'A').state);
+    act(room, token, type, extra);
+    const v = view(room, 'A');
+    return moments(prev, v.state, v.cue);
+  };
+  const said = (list) => list.map((m) => [m.id, m.mood, m.to, !!m.big]);
+  const k = khush(4);
+  k.hands = { 1: c('5S'), 2: c('2S'), 3: c('9S'), 4: c('KS') };
+  assert.deepEqual(said(after(k, 'B', 'swap')), [[2, 'na', 3, true]]);
+  assert.deepEqual(said(after(k, 'C', 'swap')), [[3, 'na', 4, true], [4, 'king', 3, true]], 'the King answers');
+  assert.deepEqual(said(after(k, 'D', 'keep')), [[4, 'khush', undefined, true]]);
+  k.khush.deck.push('8H');
+  assert.deepEqual(said(after(k, 'A', 'swap')), [[1, 'na', undefined, true], [3, 'hurt', undefined, true]], 'the dealer’s move and the lost life both show');
+  const room = table('normal', 4);
+  act(room, 'A', 'deal');
+  assert.deepEqual(said(after(room, 'B', 'bet')), [[2, 'cool', undefined, false]], 'a plain bet only marks the seat');
+  assert.deepEqual(said(after(room, 'C', 'bet', { raise: true })), [[3, 'rich', undefined, true]]);
+  assert.deepEqual(said(after(room, 'D', 'fold')), [[4, 'cry', undefined, true]]);
+  act(room, 'C', 'see');
+  act(room, 'A', 'see');
+  act(room, 'A', 'bet');
+  act(room, 'B', 'see');
+  room.hands = { 1: c('KS KH KD'), 2: c('2S 3H 7D'), 3: c('4S 8H TD'), 4: c('5S 8D JD') };
+  assert.deepEqual(said(after(room, 'B', 'sideshow')), [[2, 'shifty', 1, true]]);
+  const prev = structuredClone(view(room, 'C').state);
+  due(room);
+  const v = view(room, 'C');
+  assert.deepEqual(said(moments(prev, v.state, v.cue)), [[2, 'cry', 1, true], [1, 'shifty', 3, true]], 'everyone learns who lost, and who is left');
+  assert.equal(JSON.stringify(v).includes('KH'), false, 'but not the cards');
+  const swap = table('swap', 3);
+  act(swap, 'A', 'deal');
+  act(swap, 'A', 'pick', { value: 'no' });
+  act(swap, 'C', 'pick', { value: 'no' });
+  assert.deepEqual(said(after(swap, 'B', 'pick', { value: 'yes' })), [[2, 'na', 3, true]]);
+}
+
+// Everyone but `id` packs, so `id` wins this deal of Mahalaxmi.
+function winLittle(room, id) {
+  const { n } = room.match;
+  while (room.match && room.match.n === n) act(room, turnToken(room), room.state.round.turn === id ? 'bet' : 'fold');
+}
+
+function mahalaxmiKeepsThePotUntilOnePlayerHasAllThree() {
+  const room = table('laxmi', 3);
+  act(room, 'A', 'deal');
+  assert.deepEqual(room.match, { n: 1, little: 'J', won: { 1: '', 2: '', 3: '' }, final: false });
+  assert.equal(room.game.little, 'J');
+  const first = room.state.dealerId;
+  winLittle(room, 2);
+  assert.deepEqual([room.match.n, room.match.little, room.match.won[2]], [2, 'Q', 'J']);
+  assert.equal(view(room, 'C').match.won[2], 'J', 'everyone can follow the race');
+  assert.ok(room.state.round.seats.every((x) => !x.folded && x.status === 'blind'), 'packed players are back');
+  assert.equal(Engine.potTotal(room.state), room.state.round.seats.reduce((sum, x) => sum + x.paid, 0), 'nothing leaves the pot');
+  assert.equal(room.state.round.moves.filter((x) => x.kind === 'boot').length, 1, 'one boot for the whole match');
+  assert.notEqual(room.state.dealerId, first, 'the deal moves on');
+  assert.equal(view(room, 'C').hand, null, 'the new cards are closed');
+  assert.deepEqual(room.shown, [], 'nobody’s old cards were opened');
+  winLittle(room, 3);
+  winLittle(room, 1);
+  winLittle(room, 2);
+  assert.equal(room.match.won[2], 'J', 'the same one twice does not count');
+  winLittle(room, 2);
+  const pot = Engine.potTotal(room.state);
+  winLittle(room, 2);
+  assert.equal(room.state.round, null);
+  assert.deepEqual(room.state.last.winners, [2]);
+  assert.ok(room.state.last.pot >= pot, 'the whole pot is paid out');
+  assert.equal(room.match, null);
+  assert.equal(room.state.history.filter((x) => x.type === 'round').length, 1);
+}
+
+function mahalaxmiShowsWhoWonWhich() {
+  const room = table('laxmi', 2);
+  act(room, 'A', 'deal');
+  room.hands = { 1: c('AS AH AD'), 2: c('2S 3H 7D') };
+  act(room, turnToken(room), 'show');
+  const { result } = view(room, 'A');
+  assert.deepEqual([result.little, result.takes], ['J', false]);
+  due(room);
+  assert.deepEqual([room.match.won, room.cue.type, room.cue.ids], [{ 1: 'J', 2: '' }, 'little', [1]]);
+  room.match.won[1] = 'JK';
+  room.hands = { 1: c('AS AH AD'), 2: c('2S 3H 7D') };
+  act(room, turnToken(room), 'show');
+  assert.equal(view(room, 'A').result.takes, true);
+  due(room);
+  assert.deepEqual(room.state.last.winners, [1]);
+}
+
+function mahalaxmiEndsWhenTheChipsAreGone() {
+  const room = table('laxmi', 3, { boot: 10, stack: 10 });
+  act(room, 'A', 'deal');
+  assert.equal(room.match.final, true, 'nobody can bet, so this deal decides');
+  assert.equal(room.state.phase, 'showdown');
+  room.hands = { 1: c('2S 3H 7D'), 2: c('AS AH AD'), 3: c('2C 4H 8D') };
+  assert.equal(view(room, 'A').result.takes, true);
+  due(room);
+  assert.equal(room.state.round, null);
+  assert.deepEqual(room.state.players.map((p) => p.chips), [0, 30, 0]);
+}
+
+function thingsCanBeThrown() {
+  const room = table('normal', 3);
+  const toss = (token, to, n, at = now) => Room.act(room, token, { type: 'throw', to, n }, { ...all(room), now: at });
+  assert.deepEqual(toss('B', 1, 0), { type: 'thrown', from: 2, to: 1, n: 0 });
+  assert.throws(() => toss('B', 1, 1), /moment/);
+  assert.throws(() => toss('A', 1, 1), /someone else/);
+  assert.throws(() => toss('A', 9, 1), /not at the table/);
+  assert.throws(() => toss('A', 2, 99), /from the list/);
+  assert.throws(() => toss('A', 2, '1'), /from the list/);
+  assert.deepEqual(toss('B', 3, 1, now + 5000), { type: 'thrown', from: 2, to: 3, n: 1 });
+}
+
+function lightsLastTwoAndLittlesAreAnnounced() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const { moments } = require('./view.js');
+  const after = (room, token, type, extra) => {
+    const { state, hand, left, cue, ...online } = view(room, 'A');
+    const prev = structuredClone({ ...state, online });
+    act(room, token, type, extra);
+    const { state: next, cue: now, ...more } = view(room, 'A');
+    return moments(prev, { ...next, online: more }, now).map((m) => [m.mood, m.word]);
+  };
+  const lights = table('signal', 4);
+  act(lights, 'A', 'deal');
+  lights.game = { id: 'signal', open: c('5C 9S 2H') };
+  lights.hands[2] = c('4H 3H 8D');
+  assert.deepEqual(after(lights, 'B', 'fold'), [['cry', 'Pack!'], ['red', 'Red light!']]);
+  lights.hands[3] = c('4S 6H 8C');
+  assert.deepEqual(after(lights, 'C', 'fold'), [['cry', 'Pack!'], ['green', 'Green light!'], ['shifty', 'Face off!']]);
+  const m = table('laxmi', 2);
+  act(m, 'A', 'deal');
+  assert.deepEqual(after(m, turnToken(m), 'fold'), [['cry', 'Pack!'], ['king', 'Jack Little!']], 'the last pack and the win both show');
+}
+
+function aBigPotIsCalledOut() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const { moments } = require('./view.js');
+  let s = Engine.dispatch(Engine.fresh(), { type: 'start', names: ['A', 'B'], settings: { ...RULES, boot: 10, stack: 5000 } });
+  s = Engine.dispatch(s, { type: 'startRound' });
+  const words = [];
+  for (let i = 0; i < 6; i++) {
+    const next = Engine.dispatch(s, { type: 'bet', raise: true });
+    words.push(...moments(s, next, { type: 'bet', raise: true }).filter((m) => m.whole).map((m) => m.word));
+    s = next;
+  }
+  assert.deepEqual(words, ['Pot is hot!', 'Jackpot!'], 'once at 25 boots and once at 100, in the real-card game too');
+}
+
+function roundsEndWithTitles() {
+  globalThis.Engine = Engine; globalThis.Games = Games; globalThis.Cards = require('./cards.js'); globalThis.Rangoli = require('./rangoli.js');
+  const { awards } = require('./view.js');
+  const all = [1, 2, 3, 4];
+  const list = awards([
+    { kind: 'boot', ids: all, amount: 10 }, { kind: 'pack', ids: [4], amount: 0 }, { kind: 'blind', ids: [1], amount: 10 }, { kind: 'blind', ids: [2], amount: 10 },
+    { kind: 'blind', ids: [2], amount: 10 }, { kind: 'chaal', ids: [3], amount: 200 }, { kind: 'pack', ids: [3], amount: 0 }, { kind: 'pack', ids: [2], amount: 0 }, { kind: 'win', ids: [1], amount: 270 },
+  ]);
+  assert.deepEqual(list.map((x) => [x.id, x.tag]), [[1, 'Bluff master?'], [3, 'Dil dariya'], [2, 'Andha-dhund'], [4, 'Jaldi mein']]);
+  assert.equal(new Set(list.map((x) => x.id)).size, list.length, 'one title each');
+  assert.deepEqual(awards(undefined), []);
+}
+
+const tests = [mahalaxmiKeepsThePotUntilOnePlayerHasAllThree, mahalaxmiShowsWhoWonWhich, mahalaxmiEndsWhenTheChipsAreGone, thingsCanBeThrown, lightsLastTwoAndLittlesAreAnnounced, aBigPotIsCalledOut, roundsEndWithTitles, hostCanSitAnyoneOut, sittingOutBeatsComingBackOnline, theAppDoesNotPlayYourHandForYou, movesAreAnnounced, choicesAreEasyToMake, bustCardPutsYouOut, foreheadHidesTwoOfYourOwn, yourCardIsYourNeighboursJoker, neighbourSwapMovesOneCard, whoeverPacksPicksTheJoker, slowChoosersDoNotStopTheTable, everyoneCanBrowseTheGames, seenCardsOpenBig, ...Object.values(examples), hostPicksTheGame, everyGameDealsTheRightCards, middleJokersAlwaysHaveAGap, bigHandsLimitTheTable, noBlindGamesStartSeen, noPairMeansPack, muflisPaysTheLowestHand, muflisSideShowPacksTheHigherHand, highLowSplitsThePot, highLowTiesShareTheirHalf, cobraHidesOnlyYourOwnCard, burstPlayersMustPackOnceTheyLook, faceoffUsesOnlyBigCards, packedCardsChangeTheJokers, foldingJokerKeepsTheHiddenCardSecret, colourBurstOpensACardEachRound, nobodyBurstsIfEveryoneWould, thumkaHasTwoCompulsoryRounds, playersNeedEnoughForTheWholeGame, khushSwapsAndKings, khushDealerKeepsWhenTheDeckHasAKing, khushMatchingCardsAreSafe, khushLastPlayerTakesThePot, khushTimeoutKeepsTheCard, resultsAreExplained, comparingTakesItsTime, showExplainsTheWinner, tableTalk, winningRunsAreCounted, everyGameExplainsItself, fuzzEveryGame];
 let failed = 0;
 tests.forEach((t) => {
   try {

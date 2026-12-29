@@ -9,7 +9,9 @@ const Online = (() => {
   let deadline = 0;
   let copied = 0;
   let big = null;
+  let waiting = 0;
   let unanswered = false;
+  let rushed = 0;
 
   const store = (area, key, value) => {
     try {
@@ -65,21 +67,58 @@ const Online = (() => {
       store(localStorage, SEATS + seat.room, seat);
       window.history.replaceState(null, '', `?room=${seat.room}`);
     } else if (msg.type === 'view') show(msg);
-    else if (msg.type === 'said') bubble(msg);
+    else if (msg.type === 'said') { bubble(msg.id, View.TALK[msg.n]); Sound.tick(); }
+    else if (msg.type === 'thrown') toss(msg);
     else if (msg.type === 'error') refuse(msg.message);
   }
 
-  function bubble({ id, n }) {
-    const box = root.querySelector(`[data-seat="${id}"] .plaque`)?.getBoundingClientRect();
+  function toss({ from, to, n }) {
+    const item = View.THROWS[n];
+    const [a, b] = [from, to].map(plaqueOf);
+    if (!item || !b) return;
+    const land = () => {
+      bubble(to, item.says);
+      Sound.mood(item.mood);
+      if (to === state.online?.me) navigator.vibrate?.([60, 40, 120]);
+      if (calm()) return;
+      const hit = root.querySelector(`[data-seat="${to}"] .plaque`);
+      hit?.animate([0, -9, 8, -6, 4, 0].map((x) => ({ translate: `${x}px 0`, rotate: `${x / 3}deg` })), { duration: 420, easing: 'ease-out' });
+      for (let i = 0; i < 9; i++) {
+        const angle = (i / 9) * Math.PI * 2;
+        fling(item.icon, 22, [mid(b), { x: mid(b).x + Math.cos(angle) * 90, y: mid(b).y + Math.sin(angle) * 70 + 40 }], [1, 0], 700);
+      }
+    };
+    if (!a || calm()) { land(); return; }
+    const [p, q] = [mid(a), mid(b)];
+    fling(item.icon, 56, [p, { x: (p.x + q.x) / 2, y: Math.min(p.y, q.y) - 90 }, q], [1, 1, 1], 620).onfinish = land;
+  }
+
+  const mid = (box) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+
+  function fling(icon, size, path, fade, duration) {
+    const el = document.createElement('i');
+    el.className = 'thrown';
+    el.textContent = icon;
+    el.style.fontSize = `${size}px`;
+    el.popover = 'manual';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.append(el);
+    el.showPopover?.();
+    const flight = el.animate(path.map(({ x, y }, i) => ({ transform: `translate(${x - size / 2}px, ${y - size / 2}px) rotate(${i * 300}deg)`, opacity: fade[i] })), { duration, easing: 'cubic-bezier(0.3, 0.2, 0.6, 1)', fill: 'both' });
+    flight.finished.then(() => el.remove(), () => el.remove());
+    return flight;
+  }
+
+  function bubble(id, text) {
+    const box = plaqueOf(id);
     if (!box) return;
     const el = document.createElement('p');
     el.className = 'bubble';
-    el.textContent = View.TALK[n];
+    el.textContent = text;
     el.style.left = `${Math.min(innerWidth - 70, Math.max(70, box.left + box.width / 2))}px`;
     el.style.top = `${Math.max(60, box.top)}px`;
     document.body.append(el);
     setTimeout(() => el.remove(), 3200);
-    Sound.tick();
   }
 
   function refuse(message) {
@@ -104,16 +143,17 @@ const Online = (() => {
     const players = [...next.players.slice(from), ...next.players.slice(0, from)];
     const was = prev.online;
     const seen = !!(mine.hand && was && (!was.hand || was.hand.cards.join() !== mine.hand.cards.join()));
-    const dealt = !!(was && !prev.round && next.round && next.round.seats.some((x) => x.id === mine.me));
+    const dealt = !!(was && (!prev.round || (was.match && mine.match && was.match.n !== mine.match.n)) && next.round && next.round.seats.some((x) => x.id === mine.me));
     if (big && (seen || dealt || !mine.hand)) dropBig();
-    const key = (x) => x && x.result && `${x.result.kind}${x.result.ids}${x.result.amount}`;
+    const key = (x) => x && x.result && `${x.result.kind}${x.result.ids}${x.result.amount}${x.match ? x.match.n : ''}`;
     ui.freshResult = !!(mine.result && was && key(was) !== key(mine));
-    if (!mine.lap || !mine.hand || !mine.hand.cards.includes(ui.card)) ui.card = null;
+    if (!(mine.lap || mine.picking) || !mine.hand || !mine.hand.cards.includes(ui.card)) ui.card = null;
     ui.error = '';
     state = { ...next, players, history, undo: [], draft: null, online: mine };
     const mineNow = myTurn(state);
     if (mineNow && !state.round.pending) state.label += '. Your turn.';
     document.title = mineNow ? 'Your turn! Teen Patti' : 'Teen Patti online';
+    if (!sameTurn(prev, state)) { rushed = 0; document.body.classList.remove('is-rushed'); }
     deadline = left === null ? 0 : performance.now() + left;
     if (cue && cue.type === 'ready' && was && !was.status) {
       render();
@@ -129,6 +169,7 @@ const Online = (() => {
   const myCards = () => root.querySelector('.my-hand .faces');
 
   function showBig(how) {
+    if (how !== 'open' && document.body.classList.contains('is-calling')) { clearTimeout(waiting); waiting = setTimeout(() => showBig(how), 150); return; }
     const from = myCards();
     if (!from || (how !== 'open' && (calm() || root.querySelector('dialog')))) return;
     dropBig();
@@ -136,7 +177,7 @@ const Online = (() => {
     const name = from.closest('.my-hand').querySelector('.hand-name');
     el.className = `big-hand is-${how}`;
     el.append(from.cloneNode(true));
-    if (!from.querySelector('.is-back')) el.append(name.cloneNode(true));
+    if (!from.querySelector('.is-back') && state.online.hand.name) el.append(name.cloneNode(true));
     el.inert = true;
     document.body.append(el);
     document.body.classList.add('has-big');
@@ -170,10 +211,25 @@ const Online = (() => {
     else dropBig();
   }
 
-  const myTurn = (s) => !!(s.round && s.online && s.phase === 'betting' && !(s.online.khush && s.online.khush.open) && (s.round.pending ? s.round.pending.to === s.online.me : s.round.turn === s.online.me));
+  const choosing = ({ picking, me }) => picking.need.includes(me) && !picking.done.includes(me);
+  const myTurn = (s) => !!(s.round && s.online && s.online.picking ? choosing(s.online) : s.round && s.online && s.phase === 'betting' && !(s.online.khush && s.online.khush.open) && (s.round.pending ? s.round.pending.to === s.online.me : s.round.turn === s.online.me));
+
+  const sameTurn = (a, b) => !!(a.round && b.round && a.round.n === b.round.n && a.round.turn === b.round.turn && a.phase === b.phase && !a.round.pending === !b.round.pending && dealNo(a) === dealNo(b));
+
+  // The last 10 seconds of a turn: the table gets restless, and whoever must act hears their heart.
+  function rush(seconds) {
+    const { round, phase, online: o } = state;
+    if (!round || !o || phase !== 'betting' || o.picking || (o.khush && o.khush.open) || !deadline) return;
+    if (seconds > 10) { rushed = 11; return; }
+    if (!rushed || seconds === rushed || !seconds) return;
+    if (rushed === 11) { document.body.classList.add('is-rushed'); bubble(round.pending ? round.pending.to : round.turn, 'Jaldi karo!'); }
+    rushed = seconds;
+    if (myTurn(state)) { Sound.heart(); navigator.vibrate?.([40, 90, 40]); }
+  }
 
   function count() {
     const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    rush(seconds);
     root.querySelectorAll('[data-clock]').forEach((el) => {
       const text = deadline ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
       if (el.textContent !== text) el.textContent = text;
@@ -182,6 +238,7 @@ const Online = (() => {
   }
 
   function act({ type, id, ...rest }) {
+    if (type === 'sit') rest.who = id;
     if (busy) return;
     if (!socket || socket.readyState !== 1) { ui.error = 'Reconnecting. Try again in a moment.'; render(); return; }
     if (type === 'settings') {
@@ -255,11 +312,14 @@ const Online = (() => {
     };
     ['ready', 'cancel', 'ok', 'keep', 'swap'].forEach((type) => { handlers[type] = () => commit({ type }); });
     handlers.pickCard = (card) => { ui.card = card; render(); };
+    handlers.pick = (value) => commit({ type: 'pick', value });
     handlers.push = (side) => commit({ type: 'push', card: ui.card, side });
     handlers.bigHand = () => { if (big) putBack(big); else showBig('open'); };
     document.addEventListener('pointerdown', (e) => { if (big && big.matches('.is-open') && !e.target.closest('.big-btn')) putBack(big); });
     document.addEventListener('keydown', (e) => { if (big && e.key === 'Escape') putBack(big); });
-    handlers.talk = () => { ui.talk = !ui.talk; render(); };
+    handlers.talk = () => { ui.talk = !ui.talk || !!ui.aim; ui.aim = null; render(); count(); };
+    handlers.aim = (id) => { ui.aim = ui.aim === Number(id) ? null : Number(id); ui.talk = false; render(); count(); };
+    handlers.throw = (n) => { if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'throw', to: ui.aim, n: Number(n) })); };
     handlers.say = (n) => { ui.talk = false; render(); if (socket && socket.readyState === 1) socket.send(JSON.stringify({ type: 'say', n: Number(n) })); };
     handlers.comeBack = () => { if (!busy) { seat = ui.join.seat; ui.join.busy = true; render(); comeBack(); } };
     handlers.topUp = () => { commit({ type: 'rebuy', amount: Math.max(state.settings.boot, state.settings.stack) }); };

@@ -43,7 +43,7 @@ Agreed on 29 Dec 2026. Play chips only, no real money.
 | Odd-Even | 3 | All odd or all even cards, picked at random each round. A = 1, J = 11, Q = 12, K = 13 |
 | 999, 888, 555 | 3 | Make a 3-digit number. A = 1; 10, J, Q, K = 0. Closest wins, over is allowed. Equally close: smaller number wins |
 | Assume 1 | 2 | Imagine any third card except one in your own hand |
-| Kissing Running Jumping | 5 | Pair, two in a row, or one gap makes a joker. Up to 2 jokers, each type once. A is low only: A-2 and A-3 count, K-A, Q-A and K-2 don't. No joker: best 3 cards |
+| Kissing Running Jumping | 5 | Pair, two in a row, or one gap makes a joker. Up to 2 jokers, and both can be the same type (house rule: 7-6 and K-Q make two). A is low only: A-2 and A-3 count, K-A, Q-A and K-2 don't. No joker: best 3 cards |
 | Pairs Are Jokers | 7 | Each pair is 1 joker and must be used. No pair: must pack. Max 7 players |
 | Total Joker | 5 | 1 open card; a card of that number, or cards adding up to it, is a joker. A = 1, J, Q, K = 11, 12, 13 |
 | Discard One | 4 | Best 3 of 4, no blind play |
@@ -58,6 +58,29 @@ Agreed on 29 Dec 2026. Play chips only, no real money.
 | Face-off | 3 | Only 10, J, Q, K, A are dealt |
 | One-Eyed Jacks | 3 | J♥ and J♠ |
 | Colour Burst | 3 | 3 cards open one by one: joker number, joker suit, then the burst card. If everyone would burst, nobody does |
+
+## Third batch (built)
+
+Agreed on 29 Dec 2026.
+
+| Game | Cards | Jokers and changes |
+| --- | --- | --- |
+| Hukam | 3 | 1 open card; every other card of its suit |
+| Red or Black | 3 | All red or all black cards, picked at random each round |
+| Skip Run | 3 | A sequence skips a number: 5-7-9 counts, 5-6-7 doesn't. Best is A-3-5, then A-Q-10, down to 6-4-2 |
+| Shared Cards | 2 | 3 open cards for everyone. Best 3 of the 5 play |
+| Bust Card | 3 | 1 open card. Anyone holding that number must pack once they have seen their cards, and loses a show |
+| Forehead | 3 | You see only your first card. Everyone else sees the other two. No blind play |
+| What's Mine Is Yours | 3 | Before betting, everyone chooses one of their cards. Its number is the next player's joker. You keep the card. Only the two of you know it until a show. No blind play |
+| Neighbour Swap | 3 | Before betting, everyone says swap or keep. A swap trades one random card each with the next player, in turn order. No blind play |
+| Packer's Joker | 3 | 1 open joker. Whoever packs, for any reason, chooses the new number |
+
+Choices before the betting take up to 1 minute, and a new joker up to 20 seconds. After that the app picks at random, or keeps your cards in Neighbour Swap. It never waits for an absent player.
+
+## Fourth batch (built)
+
+- **Red Light Green Light:** built from the host's description; no published rules were found. Like Waterfall, 3 open cards start 3 lines and a packer's cards fall one into each. The newest card is the line's light: black is green, and every number in that line is a joker; red gives none. All green lines count together. 3 reds: no jokers.
+- **Mahalaxmi:** one boot, one pot. Rounds go Jack Little, Queen Little, King Little and repeat. The letter's cards plus your lowest card (and its pair) are jokers. Winning a round wins that Little, not the pot. The first player with all three, in any order, takes everything. Packed players come back each round, the deal moves on, and everyone starts blind at the boot stake. There are no side pots, and the pot limit is ignored. If fewer than 2 players have chips, the next hand decides the pot.
 
 ## Step 3 games
 

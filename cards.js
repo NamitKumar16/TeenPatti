@@ -49,7 +49,7 @@ const Cards = (() => {
     return `${word(top)} high`;
   }
 
-  return { RANKS, SUITS, deck, rank, word, score, compare, describe };
+  return { RANKS, SUITS, below, deck, rank, word, score, compare, describe };
 })();
 
 if (typeof module !== 'undefined') module.exports = Cards;

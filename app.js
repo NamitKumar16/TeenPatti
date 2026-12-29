@@ -325,6 +325,7 @@ function playCue(action, prev) {
     return;
   }
   if (prev.round && !state.round) { winCue(); return; }
+  if (action.type === 'little') { Sound.deal(state.round.seats.length); return; }
   if (action.type === 'show') { Sound.show(); return; }
   if (state.phase === 'showdown' && prev.phase === 'betting') { Sound.allIn(); return; }
   if (action.type === 'bet') {
@@ -406,8 +407,125 @@ function render(prev, action) {
   } catch {}
 }
 
+const calls = [];
+let calling = null;
+
+const plaqueOf = (id) => root.querySelector(`[data-seat="${id}"] .plaque`)?.getBoundingClientRect();
+
+const dealNo = (s) => s.online?.khush?.n ?? s.online?.match?.n;
+
+function markSeats(prev, moments) {
+  const same = state.round && prev.round && prev.round.n === state.round.n && dealNo(prev) === dealNo(state);
+  ui.said = same ? Object.fromEntries(Object.entries(ui.said || {}).map(([id, x]) => [id, { ...x, fresh: false }])) : {};
+  if (!state.round) View.awardsOf(state).forEach((x) => { ui.said[x.id] = { mood: x.mood, tag: x.tag, fresh: !!prev.round }; });
+  moments.filter((m) => m.tag).forEach((m) => { ui.said[m.id] = { mood: m.mood, tag: m.tag, fresh: true }; });
+}
+
+function announceMoves(moments) {
+  if (!state.round) { calls.length = 0; if (calling) hangUp(calling, true); return; }
+  const big = moments.filter((m) => m.big);
+  if (big.length && root.querySelector('.must.is-result')) {
+    calls.length = 0;
+    if (calling) hangUp(calling, true);
+  }
+  calls.push(...big);
+  calls.splice(0, calls.length - Math.max(3, big.length));
+  if (!calling) nextCall();
+}
+
+function nextCall() {
+  const m = calls.shift();
+  if (!m) return;
+  const who = (id) => state.players.find((p) => p.id === id);
+  const face = (id, kind) => {
+    const el = document.createElement('span');
+    el.className = 'call-face';
+    el.style.setProperty('--powder', id ? Rangoli.colorOf(id) : 'var(--gold-hi)');
+    el.innerHTML = View.mood(kind);
+    return el;
+  };
+  const line = (cls, text) => {
+    const el = document.createElement('p');
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  };
+  const el = document.createElement('div');
+  const card = document.createElement('div');
+  const faces = document.createElement('div');
+  el.className = `call call-${m.mood}`;
+  el.popover = 'manual';
+  el.setAttribute('aria-hidden', 'true');
+  card.className = 'call-card';
+  faces.className = 'call-faces';
+  faces.append(face(m.id, m.mood));
+  if (m.to) faces.append(face(m.to, m.toMood));
+  const name = m.id && who(m.id) ? (m.id === state.online?.me ? 'You' : who(m.id).name) : '';
+  card.append(faces, line('call-word', m.word), line('call-sub', m.whole ? m.sub : name === 'You' ? youSay(m.sub) : `${name} ${m.sub}`));
+  if (m.quip) card.append(line('call-quip', m.quip));
+  el.append(card);
+  const room = root.querySelector(wide.matches ? '.room' : '.rail').getBoundingClientRect();
+  el.style.setProperty('--at', `${Math.max(150, room.top + room.height / 2)}px`);
+  document.body.append(el);
+  el.showPopover?.();
+  document.body.classList.add('is-calling');
+  calling = el;
+  el.from = m.id && plaqueOf(m.id);
+  Sound.mood(m.mood);
+  if (!calm()) {
+    card.animate([{ opacity: 0, transform: toSeat(card, el.from) }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)', fill: 'backwards' });
+    if (m.cards) setTimeout(() => flyCards(m.id, m.to), 500);
+  }
+  setTimeout(() => hangUp(el), calls.length > 1 ? 1200 : 2100);
+}
+
+const youSay = (text) => `You ${text.replace(/^(\w+)/, (verb) => ({ is: 'are', loses: 'lose', keeps: 'keep', wants: 'want', swaps: 'swap', refuses: 'refuse', puts: 'put', makes: 'make', gets: 'get', asks: 'ask', wins: 'win' }[verb] || verb))}`;
+
+function toSeat(card, seat) {
+  if (!seat) return 'scale(0.8)';
+  const at = card.getBoundingClientRect();
+  return `translate(${seat.left + seat.width / 2 - at.left - at.width / 2}px, ${seat.top + seat.height / 2 - at.top - at.height / 2}px) scale(0.2)`;
+}
+
+function hangUp(el, now) {
+  if (calling !== el || (el.leaving && !now)) return;
+  el.leaving = true;
+  const done = () => {
+    if (calling !== el) return;
+    el.remove();
+    calling = null;
+    if (!calls.length) document.body.classList.remove('is-calling');
+    nextCall();
+  };
+  if (now || calm()) { done(); return; }
+  const card = el.firstElementChild;
+  card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: toSeat(card, el.from) }], { duration: 240, easing: EASE, fill: 'forwards' }).onfinish = done;
+}
+
+function flyCards(a, b) {
+  const [from, to] = [a, b].map(plaqueOf);
+  if (!from || !to) return;
+  const mid = (box) => ({ x: box.left + box.width / 2 - 24, y: box.top + box.height / 2 - 34 });
+  [[mid(from), mid(to), -1], [mid(to), mid(from), 1]].forEach(([p, q, side]) => {
+    const card = document.createElement('i');
+    card.className = 'fly-card';
+    card.popover = 'manual';
+    document.body.append(card);
+    card.showPopover?.();
+    const lift = { x: (p.x + q.x) / 2 + side * 50, y: (p.y + q.y) / 2 + side * 50 };
+    card.animate([
+      { transform: `translate(${p.x}px, ${p.y}px)` },
+      { transform: `translate(${lift.x}px, ${lift.y}px) rotate(${side * 180}deg) scale(1.35)` },
+      { transform: `translate(${q.x}px, ${q.y}px) rotate(${side * 360}deg)` },
+    ], { duration: 900, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'both' }).onfinish = () => card.remove();
+  });
+}
+
 function landed(prev, action) {
+  const moments = View.moments(prev, state, action);
+  markSeats(prev, moments);
   render(prev, action);
+  announceMoves(moments);
   playCue(action, prev);
   navigator.vibrate?.(prev.round && !state.round ? [30, 60, 30, 60, 90] : 12);
   Sound.tension(state.round ? Math.log10(1 + Engine.potTotal(state) / state.settings.boot) / 3 : 0);
@@ -474,7 +592,8 @@ const handlers = {
     save();
     render();
   },
-  sheet(arg) { ui.sheet = arg; ui.error = ''; render(); },
+  sheet(arg) { ui.sheet = arg; ui.look = []; ui.error = ''; render(); },
+  look(id) { ui.look = ui.look.includes(id) ? ui.look.filter((x) => x !== id) : [...ui.look, id]; render(); },
   toggleSound() { ui.sound = Sound.toggle(); render(); },
   closeSheet,
   newGame() {
